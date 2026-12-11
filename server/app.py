@@ -26,6 +26,8 @@ from flask import Flask, jsonify, render_template, request, send_file
 
 import nlq      # 第 4 周:自然语言查询的意图解析(规则式,可离线运行)
 import vision   # 第 8 周:视觉基线(画面可用性/遮挡识别,启发式)
+import inquiry  # 第 9 周:视觉事件触发主动询问(确认/忽略/冷却)
+import sources  # 第 10 周:多源观测状态(采集/观测/接收时间分离)
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_FILE = BASE_DIR / "data.json"
@@ -259,6 +261,32 @@ def receive_data():
             _append_to_disk(record)
         except Exception as e:
             print(f"[server] persist failed: {e}")
+
+    # 第 10 周:把这条上报拆成"运动"与"网络"两个独立来源记录 ——
+    # 它们的观测时刻可能不同(网络 RSSI 是此刻的,运动样本可能是早一点的),
+    # 分开记录才能避免把旧数据当成当前状态。
+    d = record.get("data") or {}
+    obs_ms = record.get("ts_ms") if record.get("ts_ms") is not None else record["received_at_ms"]
+    # 运动源:status=simulated 用 not_attempted 语义更诚实,但真实板子 status=ok
+    motion_status = "ok" if record.get("status") == "ok" else "failed"
+    try:
+        sources.record(source="motion", group_id=record["group_id"], device_id=record["device_id"],
+                       status=motion_status, collected_at_ms=obs_ms, observed_at_ms=obs_ms,
+                       raw={"acc_x": d.get("acc_x"), "acc_y": d.get("acc_y"),
+                            "acc_z": d.get("acc_z"), "n_samples": d.get("n_samples"),
+                            "sensor": d.get("sensor"), "up_status": record.get("status")},
+                       note=f"IMU 上报(status={record.get('status')})")
+    except Exception as e:
+        print(f"[sources] motion record failed: {e}")
+    if d.get("rssi") is not None:
+        try:
+            sources.record(source="network", group_id=record["group_id"], device_id=record["device_id"],
+                           status="ok", collected_at_ms=record["received_at_ms"],
+                           observed_at_ms=record["received_at_ms"],
+                           raw={"rssi": d.get("rssi"), "ssid": d.get("ssid")},
+                           note="WiFi RSSI 随数据上报,观测时刻为服务端收到时刻")
+        except Exception as e:
+            print(f"[sources] network record failed: {e}")
 
     # ---- 如果这条数据是某个采集任务的响应,标记任务完成 ----
     req_id = data.get("request_id")
@@ -1039,6 +1067,34 @@ def nlq_query():
                 f"其中 {len(unacked)} 次还没被回应。"
             )
 
+    # ---------------------------------------------------------- 第 9 周:回应主动询问
+    elif intent in ("retake", "dismiss"):
+        # 语音 / 文字入口都能回应系统的主动询问 —— 三课协同(语音+视觉+交互)。
+        if delay_ms:
+            time.sleep(delay_ms / 1000.0)   # 延迟注入:可复现"迟到回应被隔离"
+        if session_id and _voice_session_cancelled(session_id):
+            answer = "这个语音任务已经取消,没有回应询问(取消后不补触发)。"
+            return jsonify(_with_voice({
+                "ok": True, "text": text, "intent": intent, "parsed": parsed,
+                "answer": answer, "data": {}, "task": None,
+            }, channel, session_id, input_end_ms, request_at_ms, None))
+        active = inquiry.get_active(group_id or _default_group_id())
+        if not active:
+            answer = ("当前没有待回应的询问 —— 我不会凭空发起一次重拍。"
+                      "想主动抓拍可以说「拍一张环境照片」。" if intent == "retake"
+                      else "当前没有待回应的询问,无需忽略。")
+            data = {"inquiry": None, "no_active": True}
+        else:
+            r = (inquiry.confirm(active["inquiry_id"], channel or "text")
+                 if intent == "retake" else
+                 inquiry.ignore(active["inquiry_id"], channel or "text"))
+            data = {"inquiry": r["inquiry"], "late_response": r.get("late_response"),
+                    "task": r.get("task")}
+            answer = r.get("answer", "")
+            if r.get("late_response"):
+                answer = "这次回应来晚了(询问已结束),不会触发重拍。"
+        task_snapshot = data.get("task")
+
     # ---------------------------------------------------------- 动作类
     elif intent in ("sample", "pause", "resume", "snapshot"):
         # 第 6 周:延迟注入(演示"慢响应")。睡眠期间用户可能点"停止",
@@ -1144,7 +1200,7 @@ def nlq_query():
         answer = (
             f"没听懂「{text}」。目前我能处理这几类:"
             "查当前值、查统计、查设备在线、查数据量、查按键事件、远程采集一次、"
-            "拍一张环境照片、暂停/恢复上报。"
+            "拍一张环境照片、重拍/不用了(回应询问)、暂停/恢复上报。"
             "输入「你能做什么」看完整示例。"
         )
 
@@ -1297,6 +1353,16 @@ def ack_task():
             task["status"] = "failed"
             task["completed_at_ms"] = now
             task["elapsed_ms"] = now - task["created_at_ms"]
+            # 第 9 周:采集失败(如摄像头初始化失败)→ 也主动询问是否重拍。
+            # 取消后的迟到 failed 已在上面 return,不会走到这里。
+            if task.get("action") == "snapshot":
+                try:
+                    inquiry.maybe_trigger(
+                        group_id=task["group_id"], device_id=task["device_id"],
+                        request_id=request_id, reason_hint="capture_failed",
+                    )
+                except Exception as e:
+                    print(f"[inquiry] capture_failed trigger failed: {e}")
         elif stage == "completed":
             # 不需要采集数据的命令(pause/resume 等)由板端直接回 completed
             task["status"] = "completed"
@@ -1764,14 +1830,49 @@ def receive_image(force_source: str | None = None):
     _persist_images()
     _prune_images()
 
+    # 第 10 周:视觉作为独立来源记录(与运动/网络时间分离)。
+    # 画面不可用/拒识按 failed 记(no_fix 语义),但"失败"不等于设备故障。
+    try:
+        vst = "ok"
+        if vres.get("error"):
+            vst = "failed"
+        elif vres.get("rejected") or vres.get("label") in inquiry.UNUSABLE_LABELS:
+            vst = "no_fix"   # 画面无有效解,语义同 GNSS no_fix:不是设备故障
+        sources.record(source="vision", group_id=group_id or _default_group_id(),
+                       device_id=device_id, status=vst,
+                       collected_at_ms=ts_ms, observed_at_ms=ts_ms,
+                       raw={"label": vres.get("label"), "confidence": vres.get("confidence"),
+                            "rejected": vres.get("rejected"), "source": source,
+                            "late": late, "image_id": image_id},
+                       note=f"视觉基线判定:{vres.get('label')}(回放图不计真实证据)" if source == "replay"
+                            else f"视觉基线判定:{vres.get('label')}",
+                       event_id=f"src-vision-{image_id}")
+    except Exception as e:
+        print(f"[sources] vision record failed: {e}")
+
+    # 第 9 周:画面不可用 / 模型失败 → 主动询问"是否重拍"。
+    # 迟到图、回放图、已纠错图由 inquiry 内部排除;不影响板端回执。
+    inq = None
+    try:
+        inq = inquiry.maybe_trigger(
+            group_id=group_id or _default_group_id(), device_id=device_id,
+            image_id=image_id, request_id=req_id or None,
+            label=vres.get("label"), rejected=bool(vres.get("rejected")),
+            vision_error=bool(vres.get("error")), source=source, late=late,
+            corrected=False,
+        )
+    except Exception as e:
+        print(f"[inquiry] trigger hook failed: {e}")
+
     print(f"[image] {image_id} req={req_id or '-'} {len(raw)}B "
-          f"label={vres.get('label')} late={late}")
+          f"label={vres.get('label')} late={late} inquiry={(inq or {}).get('inquiry_id')}")
     return jsonify({
         "ok": True,
         "image_id": image_id,
         "vision": vres,
         "late": late,
         "task_status": task_status_at_upload,
+        "inquiry": inq,   # 第 9 周:若触发了主动询问,一并回给前端
         "note": "迟到图像已保存但不算本次采集成功" if late else
                 ("回放图像,不计入真实推理证据" if source == "replay" else ""),
     })
@@ -1867,7 +1968,197 @@ def image_feedback(image_id: str):
         }
         snapshot = dict(meta)
     _persist_images()
+
+    # 第 9 周:用户纠错 = 误判已纠正 → 主动解除这次询问,不再打扰。
+    try:
+        gid = str(meta.get("group_id") or _default_group_id())
+        active = inquiry.get_active(gid)
+        if active and active.get("source_image_id") == image_id:
+            inquiry.resolve(active["inquiry_id"], note=f"[用户纠错为 {correct}]")
+    except Exception as e:
+        print(f"[inquiry] resolve after feedback failed: {e}")
     return jsonify({"ok": True, "feedback": snapshot["feedback"]})
+
+
+# ============================================================
+#  第 9 周:视觉事件主动询问 —— 确认 / 忽略 / 冷却时间
+#
+#  当画面不可用 / 模型失败 / 采集失败时,inquiry 模块生成一次询问;
+#  用户可选择"确认重拍"(触发新 snapshot 任务)或"忽略"(进入冷却,
+#  期间不再主动打扰)。全部回应带 channel,可区分文字/语音/实体按钮。
+# ============================================================
+
+def _inquiry_snapshot_callback(group_id: str, device_id: str, channel: str) -> dict:
+    """confirm 时创建新的一次 snapshot 任务(与第 2/7 周同一条任务通道)。"""
+    dev = _resolve_device_id(group_id, device_id) or device_id
+    return _new_task(group_id, dev, "snapshot", channel=channel or "button")
+
+
+# 注入回调,必须在任何 confirm 之前
+inquiry.set_snapshot_callback(_inquiry_snapshot_callback)
+
+
+@app.get("/api/inquiry")
+def get_inquiry():
+    """当前待回应的主动询问(前端轮询用)。group_id 可选。"""
+    group_id = request.args.get("group_id", "").strip()
+    active = inquiry.get_active(group_id)
+    st = inquiry.status(group_id)
+    return jsonify({
+        "ok": True,
+        "inquiry": active,
+        "cooldown_active": bool(st and st.get("cooldown_active")),
+        "cooldown_remaining_ms": (st or {}).get("cooldown_remaining_ms", 0),
+    })
+
+
+@app.get("/api/inquiries")
+def list_inquiries():
+    """询问历史(含三类触发原因与用户选择)。"""
+    group_id = request.args.get("group_id", "").strip()
+    try:
+        limit = max(1, min(100, int(request.args.get("limit", 20))))
+    except ValueError:
+        limit = 20
+    items = inquiry.list_recent(group_id, limit)
+    return jsonify({"ok": True, "inquiries": items, "count": len(items)})
+
+
+@app.post("/api/inquiry/<inquiry_id>/confirm")
+def confirm_inquiry(inquiry_id: str):
+    """用户确认重拍。body 可选 {channel, note}。"""
+    body = request.get_json(silent=True) or {}
+    r = inquiry.confirm(inquiry_id, str(body.get("channel") or "text"),
+                        str(body.get("note") or ""))
+    if not r.get("ok"):
+        return jsonify(r), 404
+    return jsonify(_with_voice({
+        "ok": True, "inquiry": r["inquiry"], "task": r.get("task"),
+        "late_response": r.get("late_response"),
+        "answer": r.get("answer", ""), "intent": "inquiry_confirm",
+    }, str(body.get("channel") or "text"), str(body.get("session_id") or ""),
+       None, int(time.time() * 1000), r.get("task")))
+
+
+@app.post("/api/inquiry/<inquiry_id>/ignore")
+def ignore_inquiry(inquiry_id: str):
+    """用户忽略(拒绝重拍)。进入冷却,不再反复打扰。"""
+    body = request.get_json(silent=True) or {}
+    r = inquiry.ignore(inquiry_id, str(body.get("channel") or "text"),
+                       str(body.get("note") or ""))
+    if not r.get("ok"):
+        return jsonify(r), 404
+    return jsonify(_with_voice({
+        "ok": True, "inquiry": r["inquiry"],
+        "late_response": r.get("late_response"),
+        "answer": r.get("answer", ""), "intent": "inquiry_ignore",
+    }, str(body.get("channel") or "text"), str(body.get("session_id") or ""),
+       None, int(time.time() * 1000), None))
+
+
+@app.post("/api/inquiry")
+def create_inquiry():
+    """手动/教学触发一次询问(演示三类场景用)。
+
+    body: {group_id, device_id, scenario: unusable_vision|model_failed|capture_failed}
+    """
+    body = request.get_json(silent=True) or {}
+    gid = str(body.get("group_id") or _default_group_id())
+    dev = str(body.get("device_id") or "") or _resolve_device_id(gid)
+    scenario = str(body.get("scenario") or "unusable_vision")
+    kw = dict(group_id=gid, device_id=dev)
+    if scenario == "model_failed":
+        kw["vision_error"] = True
+        kw["label"] = None
+    elif scenario == "capture_failed":
+        kw["reason_hint"] = "capture_failed"
+    else:
+        kw["label"] = "occluded"
+        kw["rejected"] = True
+    it = inquiry.maybe_trigger(**kw)
+    if not it:
+        return jsonify({"ok": False, "error": "未触发询问(可能冷却中或已有待回应询问)", "inquiry": None})
+    return jsonify({"ok": True, "inquiry": it})
+
+
+@app.get("/api/inquiry/runtime")
+def inquiry_runtime():
+    """演示中说明模型 / 设备 / 服务实际运行位置(任务卡当堂验证要求)。
+
+    诚实声明:视觉基线是服务端 Python 文件里的启发式函数,不跑在设备上;
+    摄像头在 ESP32-S3-EYE 上;Flask 服务与页面都在本机。
+    """
+    return jsonify({
+        "ok": True,
+        "runtime": {
+            "model": {
+                "where": "服务端(server/vision.py),Python 进程内",
+                "type": "启发式基线(亮度/对比度/边缘/颜色),未训练/未校准",
+                "version": vision.MODEL_VERSION,
+                "not_on_device": True,
+            },
+            "device": {
+                "where": "ESP32-S3-EYE 开发板(板载 OV2640 + QMA7981)",
+                "role": "抓拍 JPEG + IMU 采集 + WiFi 上传,不做模型推理",
+            },
+            "service": {
+                "where": "本机 Flask 服务(0.0.0.0:8000)+ 浏览器页面",
+                "role": "存储/关联/触发询问/接收用户选择",
+            },
+        },
+        "honest_note": "视觉判定只回答画面是否可用/被遮挡;置信度未校准、不是准确率;不推断场景/位置/人身安全。",
+    })
+
+
+# ============================================================
+#  第 10 周:多源观测状态 —— 区分采集/观测/接收时间与四种状态
+# ============================================================
+
+@app.get("/api/sources")
+def get_sources():
+    """各来源独立状态 + 数据年龄。group_id 可选,stale_ms 可覆盖阈值。"""
+    group_id = request.args.get("group_id", "").strip()
+    try:
+        stale_ms = max(1000, int(request.args.get("stale_ms", sources.DEFAULT_STALE_MS)))
+    except ValueError:
+        stale_ms = sources.DEFAULT_STALE_MS
+    return jsonify(sources.snapshot(group_id, stale_ms))
+
+
+@app.post("/api/source/event")
+def post_source_event():
+    """记录一次传感源观测事件(教学/补传/端侧扩展用)。
+
+    body: {source, status, group_id, device_id, collected_at_ms,
+           observed_at_ms, raw, note, backfill, event_id}
+    """
+    body = request.get_json(silent=True) or {}
+    r = sources.record(
+        source=str(body.get("source") or ""),
+        group_id=str(body.get("group_id") or ""),
+        device_id=str(body.get("device_id") or ""),
+        status=str(body.get("status") or "ok"),
+        collected_at_ms=body.get("collected_at_ms"),
+        observed_at_ms=body.get("observed_at_ms"),
+        raw=body.get("raw") or {},
+        note=str(body.get("note") or ""),
+        event_id=str(body.get("event_id") or ""),
+        backfill=bool(body.get("backfill")),
+    )
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.get("/api/source/history")
+def get_source_history():
+    """原始观测历史(保留每次观测,不被最新状态覆盖)。"""
+    source = request.args.get("source", "").strip()
+    group_id = request.args.get("group_id", "").strip()
+    try:
+        limit = max(1, min(100, int(request.args.get("limit", 20))))
+    except ValueError:
+        limit = 20
+    items = sources.history(source, group_id, limit)
+    return jsonify({"ok": True, "events": items, "count": len(items)})
 
 
 if __name__ == "__main__":
@@ -1875,5 +2166,7 @@ if __name__ == "__main__":
     _load_tasks()
     _load_events()
     _load_images()
+    inquiry.load()
+    sources.load()
     # 0.0.0.0 让板子能通过局域网 IP 访问
     app.run(host="0.0.0.0", port=8000, debug=False, threaded=True)

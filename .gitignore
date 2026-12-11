@@ -66,3 +66,7 @@ server/voice_log.jsonl
 # 抓拍的 JPEG 本体 + 图像元数据(含视觉判定/反馈,运行时生成)
 server/images/
 server/images.jsonl
+
+# ----- 第 9/10 周:主动询问与多源状态(运行时数据) -----
+server/inquiries.jsonl
+server/sources.jsonl

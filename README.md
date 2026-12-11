@@ -181,6 +181,31 @@ EV_IDLE ──按下 BOOT──> EV_LOCAL ──POST 成功──> EV_SENT ─�
 - **上次成功的图绝不标成本次**:前端/查询按 request_id 精确关联;迟到图(取消/超时后到)标 `late=True`,任务状态由 `/api/ack` 唯一决定。
 - 视觉判定只回答"画面可用 / 遮挡",置信度**未校准、不是准确率**,不推断场景/位置/人身安全(见 `server/vision.py`)。
 
+**第 9 周:主动询问(视觉事件触发)**
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/inquiry?group_id=` | 当前待回应询问 + 冷却剩余时间 |
+| `GET /api/inquiries?group_id=&limit=` | 询问历史(触发原因/用户选择/迟到标记) |
+| `POST /api/inquiry` | 手动触发演示场景(`scenario`=`unusable_vision`/`model_failed`/`capture_failed`) |
+| `POST /api/inquiry/<id>/confirm` | 确认重拍 → 触发新 snapshot 任务 |
+| `POST /api/inquiry/<id>/ignore` | 忽略 → 进入冷却,不再主动打扰 |
+| `GET /api/inquiry/runtime` | 模型/设备/服务实际运行位置说明 |
+
+- 状态机 `pending → asking → confirmed/ignored/expired/resolved`;迟到回应 `late_response=True` 不触发动作。
+- 用户明确表态后不反复打扰;确认触发的重拍走第 2/7 周同一条任务通道。
+
+**第 10 周:多源观测状态**
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/sources?group_id=&stale_ms=` | 各来源状态 + 采集/观测/接收三时刻 + 数据年龄 |
+| `POST /api/source/event` | 记录一次观测/补传(体:`{source, status, observed_at_ms, raw, backfill}`) |
+| `GET /api/source/history?source=&group_id=` | 原始观测历史(完整保留,不被最新覆盖) |
+
+- 四种状态 `not_attempted/failed/ok/stale`;年龄按**观测时间**算(补传按原时间解释)。
+- 来源独立:运动/视觉/网络自动记录,position 无 GNSS 硬件明确标注,**不补造位置**。
+
 ### 2.2 Web 平台功能
 
 升级为完整的 **IMU 实时监测与数据分析平台**:
@@ -537,6 +562,49 @@ server/.venv/Scripts/python.exe scripts/verify_week8.py   # 自动项 22/22
 > **诚实边界**:这是启发式基线,置信度是**未校准的置信度、不是准确率**;
 > 只判"画面能不能用 / 是否被遮挡",**不推断**场景类别、精确位置或人身安全。
 
+### 5.9 第 9 周:视觉事件触发主动询问
+
+完整验证报告见 `docs/week9-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week9.py   # 自动项 29/29
+```
+
+覆盖:三类事件触发(画面不可用/模型失败/采集失败)、确认重拍、忽略+冷却、
+迟到响应隔离、误判纠正自动解除询问、反馈优先级、语音/文字入口回应、运行位置说明。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 主动询问 | 点卡片上的演示按钮(模型失败/采集失败/画面不可用) | 问一次"是否重拍" |
+| 确认重拍 | 点「确认重拍」 | 触发一次新 snapshot 任务 |
+| 忽略+冷却 | 点「忽略」 | 30s 内不再主动问(仍可手动抓拍) |
+| 误判纠正 | 在环境图像卡片纠正判定 | 对应询问自动解除 |
+| 语音回应 | 说「重拍」「不用了」 | 与文字入口同一路径 |
+
+> **运行位置(当堂验证要求)**:模型在服务端(`vision.py`,启发式,**不在设备上**);
+> 摄像头/IMU 在 ESP32-S3-EYE;Flask 服务与页面在本机。卡片上有 `/api/inquiry/runtime` 的表格说明。
+
+### 5.10 第 10 周:区分传感器观测与当前状态
+
+完整验证报告见 `docs/week10-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week10.py   # 自动项 30/30
+```
+
+覆盖:采集/观测/接收三时刻分离、四种状态(未尝试/失败/成功/陈旧)、缺失源标注、
+补传按原观测时间、no_fix 不等于设备故障、来源独立、无证据不补造位置、原始观测保留。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 三时刻分列 | 看多源状态表 | 采集/观测/接收时间各自显示 |
+| 有旧位置但本次 no_fix | 点「补传旧位置」再点「记录一次 no_fix」 | 旧观测为陈旧,本次为失败(无有效解),不补造坐标 |
+| 网络在线但位置未更新 | 观察 network 与 position 行 | 两来源独立,互不覆盖 |
+| 时间处理 | 看补传行的观测时间 | 是 10 分钟前,不是刚到达时刻 |
+
+> **诚实边界**:本板没有 GNSS 硬件,位置源明确标注"无硬件/未尝试",
+> **不假定全部硬件上线、无证据不补造位置**;补传数据按原观测时间解释,不当前状态。
+
 ---
 
 ## 6. 排错(嵌入式开发排错过程)
@@ -606,6 +674,8 @@ D:\kechengrenwu\123\
 │   ├── week6-verification.md  # 第 6 周验证报告(澄清/停止 + 迟到隔离)
 │   ├── week7-verification.md  # 第 7 周验证报告(按需环境图像 + 采集时间)
 │   ├── week8-verification.md  # 第 8 周验证报告(视觉反馈 + 人工纠错)
+│   ├── week9-verification.md  # 第 9 周验证报告(主动询问 + 确认/忽略/冷却)
+│   ├── week10-verification.md # 第 10 周验证报告(多源状态 + 观测≠当前)
 │   └── 项目完整记录.md         # 开发全过程记录:功能/验证/排错/待办
 ├── board\
 │   ├── imu_http\              # 主 sketch(文件夹名必须与 .ino 同名)
@@ -627,14 +697,18 @@ D:\kechengrenwu\123\
 │   ├── app.py                 # Flask 接收 + 查询 + 任务指令 + 事件 + 自然语言 + 图像 + 视觉反馈
 │   ├── nlq.py                 # 第 4 周:意图解析(纯规则,可离线单测,含第7周 snapshot)
 │   ├── vision.py              # 第 8 周:视觉基线(画面可用性/遮挡,启发式,未校准)
+│   ├── inquiry.py             # 第 9 周:主动询问状态机(确认/忽略/冷却/迟到隔离)
+│   ├── sources.py             # 第 10 周:多源观测状态(三时刻/四状态/缺失源)
 │   ├── requirements.txt
-│   ├── templates\index.html    # Web 页面(远程采集/事件/自然语言/语音/环境图像卡片)
+│   ├── templates\index.html    # Web 页面(采集/事件/自然语言/语音/图像/询问/多源卡片)
 │   ├── static\
 │   │   ├── css\style.css      # 样式
-│   │   ├── js\                # config / utils / api / charts / voice / image / app
+│   │   ├── js\                # config / utils / api / charts / voice / image / inquiry / sources / app
 │   │   └── vendor\chart.umd.min.js  # Chart.js 本地化,不依赖 CDN
 │   ├── images\                # 第 7 周:按需抓拍的 JPEG(运行时生成)
 │   ├── images.jsonl           # 第 7/8 周图像元数据(request_id/双时刻/视觉判定/反馈)
+│   ├── inquiries.jsonl        # 第 9 周主动询问记录(运行时生成)
+│   ├── sources.jsonl          # 第 10 周多源观测事件(运行时生成)
 │   ├── tasks.json             # 第 2 周任务持久化(运行时生成)
 │   ├── events.json            # 第 3 周事件持久化(运行时生成)
 │   └── data.json              # 运行时生成,落盘原始记录(**JSONL,每行一条**)
@@ -652,6 +726,10 @@ D:\kechengrenwu\123\
     ├── verify_week6.py        # 第 6 周自动验证(澄清/停止 + 迟到隔离)
     ├── verify_week7.py        # 第 7 周自动验证(图像上传/关联/隔离,21 项)
     ├── verify_week8.py        # 第 8 周自动验证(视觉判定/反馈闭环/诚实边界,22 项)
+    ├── verify_week9.py        # 第 9 周自动验证(主动询问/确认忽略冷却/迟到隔离,29 项)
+    ├── verify_week10.py       # 第 10 周自动验证(三时刻/四状态/补传/no_fix,30 项)
+    ├── verify_image_ui.js     # 第 7/8 周图像卡片浏览器冒烟(9 项)
+    ├── verify_week910_ui.js   # 第 9/10 周询问+多源卡片浏览器冒烟(18 项)
     └── verify_ui.js           # Web UI 冒烟:puppeteer-core 驱动系统 Edge 真实点击(--shots 产出演示截图)
     └── push_to_github.bat     # 一键推送到 GitHub
 ```

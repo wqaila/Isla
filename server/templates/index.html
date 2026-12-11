@@ -295,6 +295,64 @@
       </div>
     </section>
 
+    <!-- ========== 主动询问(第 9 周) ========== -->
+    <section class="card" id="inquiryCard">
+      <div class="card-head">
+        <h2>主动询问 · 是否重拍</h2>
+        <div class="card-actions">
+          <button id="inquiryRefreshBtn" class="btn small" type="button">刷新</button>
+        </div>
+      </div>
+      <div id="inquiryActive">
+        <div class="muted">当前没有待回应的询问。画面无法使用时,系统会主动问你一次;你的选择会被尊重。</div>
+      </div>
+      <div class="voice-block-title">演示三类场景(模型失败 / 采集失败 / 用户拒绝)</div>
+      <div class="inquiry-demo">
+        <button class="btn small" type="button" data-inquiry="model_failed">模型失败</button>
+        <button class="btn small" type="button" data-inquiry="capture_failed">采集失败</button>
+        <button class="btn small" type="button" data-inquiry="unusable_vision">画面不可用 → 忽略演示拒绝</button>
+      </div>
+      <div class="voice-block-title">询问历史(触发原因 / 用户选择 / 是否迟到)</div>
+      <div class="inquiry-history" id="inquiryHistory"><div class="muted">暂无</div></div>
+      <div class="voice-block-title">模型 / 设备 / 服务的实际运行位置</div>
+      <div class="inquiry-runtime" id="inquiryRuntime"></div>
+      <div class="hint">
+        <b>反馈优先级</b>:用户已纠错 &gt; 已忽略(冷却中)&gt; 已确认(重拍进行中)&gt; 待回应。
+        同一张图只问一次;点了「忽略」后进入冷却期,期间<b>不反复打扰</b>;
+        询问结束后才到的回应标为<b>迟到结果</b>,不会触发重拍。
+        主动询问只反映"画面能不能用",<b>不推断</b>场景、位置或人身安全。
+      </div>
+    </section>
+
+    <!-- ========== 多源状态(第 10 周) ========== -->
+    <section class="card" id="sourceCard">
+      <div class="card-head">
+        <h2>多源状态 · 观测 ≠ 当前状态</h2>
+        <div class="card-actions">
+          <button id="sourceBackfillBtn" class="btn small" type="button">补传旧位置(10分钟前)</button>
+          <button id="sourceNoFixBtn" class="btn small" type="button">记录一次 no_fix</button>
+          <button id="sourceRefreshBtn" class="btn small" type="button">刷新</button>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="stats" id="sourcesTable">
+          <thead><tr><th>来源</th><th>状态</th><th>采集时间</th><th>观测时间</th>
+                  <th>接收时间</th><th>数据年龄</th><th>用户提示 / 备注</th></tr></thead>
+          <tbody><tr><td colspan="7" class="muted">加载中…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="voice-block-title">案例对照</div>
+      <div class="source-cases" id="sourceCases"></div>
+      <div class="voice-block-title">原始观测历史(点上方来源切换,完整保留不被覆盖)</div>
+      <div class="source-history" id="sourceHistory"><div class="muted">暂无</div></div>
+      <div class="hint">
+        <b>采集时间 / 观测时间 / 接收时间</b>是三个独立字段,不要求同一时刻采样。
+        状态分<b>未尝试 / 失败 / 成功 / 陈旧</b>四种:GNSS 无有效解(no_fix)只表示"本次没解出位置",
+        <b>不等于设备故障</b>;补传数据<b>按原观测时间解释</b>(看"观测时间"列,不是"接收时间")。
+        本板没有 GNSS 硬件,位置源明确标注"无硬件/未尝试",<b>无证据时不补造坐标</b>。
+      </div>
+    </section>
+
     <!-- ========== 异常检测 ========== -->
     <section class="card">
       <div class="card-head"><h2>异常检测</h2></div>
@@ -376,6 +434,8 @@
   <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
   <script src="{{ url_for('static', filename='js/voice.js') }}"></script>
   <script src="{{ url_for('static', filename='js/image.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/inquiry.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/sources.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

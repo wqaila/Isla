@@ -190,8 +190,53 @@ const Api = (() => {
                     { correct_label: correctLabel, note });
   }
 
+  // ---------- 第 9 周:主动询问 ----------
+  function inquiryCurrent(groupId) {
+    let u = `${CONFIG.api.inquiryGet}?_=${nowMs()}`;
+    if (groupId) u += `&group_id=${encodeURIComponent(groupId)}`;
+    return request(u, { timeoutMs: 6000 });
+  }
+  function inquiries(groupId, limit = 20) {
+    let u = `${CONFIG.api.inquiryList}?limit=${limit}&_=${nowMs()}`;
+    if (groupId) u += `&group_id=${encodeURIComponent(groupId)}`;
+    return request(u);
+  }
+  function inquiryConfirm(inquiryId, channel = "button", note = "") {
+    return postJson(`${CONFIG.api.inquiryGet}/${encodeURIComponent(inquiryId)}/confirm`,
+                    { channel, note });
+  }
+  function inquiryIgnore(inquiryId, channel = "button", note = "") {
+    return postJson(`${CONFIG.api.inquiryGet}/${encodeURIComponent(inquiryId)}/ignore`,
+                    { channel, note });
+  }
+  function inquiryCreate(scenario, groupId) {
+    return postJson(CONFIG.api.inquiryCreate, { scenario, group_id: groupId });
+  }
+  function inquiryRuntime() {
+    return request(`${CONFIG.api.inquiryRuntime}?_=${nowMs()}`);
+  }
+
+  // ---------- 第 10 周:多源状态 ----------
+  function sources(groupId, staleMs) {
+    let u = `${CONFIG.api.sources}?_=${nowMs()}`;
+    if (groupId) u += `&group_id=${encodeURIComponent(groupId)}`;
+    if (staleMs) u += `&stale_ms=${staleMs}`;
+    return request(u);
+  }
+  function sourceEvent(body) {
+    return postJson(CONFIG.api.sourceEvent, body);
+  }
+  function sourceHistory(sourceName, groupId, limit = 20) {
+    let u = `${CONFIG.api.sourceHistory}?limit=${limit}&_=${nowMs()}`;
+    if (sourceName) u += `&source=${encodeURIComponent(sourceName)}`;
+    if (groupId) u += `&group_id=${encodeURIComponent(groupId)}`;
+    return request(u);
+  }
+
   return { request, postJson, latest, history, stats, health, groups, exportCsvUrl,
            createTask, getTask, tasks, events, ackEvent, cancelEvent, nlqQuery,
            voiceAsr, voiceCancel, voiceLog,
-           images, imageUrl, imageAnalysis, imageFeedback };
+           images, imageUrl, imageAnalysis, imageFeedback,
+           inquiryCurrent, inquiries, inquiryConfirm, inquiryIgnore, inquiryCreate, inquiryRuntime,
+           sources, sourceEvent, sourceHistory };
 })();

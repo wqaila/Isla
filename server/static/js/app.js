@@ -837,7 +837,8 @@
     latest: "查当前值", stats: "查统计", count: "查数据量",
     device_status: "查设备状态", events: "查按键事件",
     sample: "远程采集", pause: "暂停上报", resume: "恢复上报",
-    snapshot: "环境抓拍",
+    snapshot: "环境抓拍", retake: "确认重拍", dismiss: "忽略询问",
+    inquiry_confirm: "确认重拍", inquiry_ignore: "忽略询问",
     help: "帮助", unknown: "没听懂", empty: "空输入",
   };
 
@@ -975,6 +976,8 @@
     };
     if (window.Voice) Voice.init();
     if (window.ImageView) ImageView.init();
+    if (window.InquiryView) InquiryView.init();
+    if (window.SourcesView) SourcesView.init();
 
     setSystemStatus("idle", "正在连接…");
     setBanner("info", "正在连接数据服务…");

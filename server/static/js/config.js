@@ -30,12 +30,26 @@ const CONFIG = {
     imageGet: "/api/image",           // GET /api/image/<id> 取 JPEG
     imageAnalysis: "/api/image",      // GET /api/image/<id>/analysis 视觉判定
     imageFeedback: "/api/image",      // POST /api/image/<id>/feedback 人工纠错
+    // 第 9 周:主动询问
+    inquiryGet: "/api/inquiry",       // GET 当前询问
+    inquiryList: "/api/inquiries",    // GET 询问历史
+    inquiryCreate: "/api/inquiry",    // POST 手动触发(演示三类场景)
+    inquiryRuntime: "/api/inquiry/runtime", // GET 运行位置说明
+    // 第 10 周:多源状态
+    sources: "/api/sources",          // GET 多源状态
+    sourceEvent: "/api/source/event", // POST 观测/补传事件
+    sourceHistory: "/api/source/history", // GET 原始观测历史
   },
 
   // ---------- 环境图像与视觉反馈(第 7/8 周) ----------
   image: {
     listLimit: 8,            // 图像列表展示条数
     autoRefreshMs: 5000,     // 图像列表轮询间隔(图像不是高频数据,5s 足够)
+  },
+
+  // ---------- 主动询问(第 9 周) ----------
+  inquiry: {
+    pollIntervalMs: 1500,    // 当前询问轮询间隔
   },
 
   // ---------- 远程采集任务 ----------
