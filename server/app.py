@@ -22,9 +22,10 @@ from collections import deque
 from pathlib import Path
 from threading import Lock, RLock
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_file
 
-import nlq  # 第 4 周:自然语言查询的意图解析(规则式,可离线运行)
+import nlq      # 第 4 周:自然语言查询的意图解析(规则式,可离线运行)
+import vision   # 第 8 周:视觉基线(画面可用性/遮挡识别,启发式)
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_FILE = BASE_DIR / "data.json"
@@ -32,6 +33,12 @@ TASK_FILE = BASE_DIR / "tasks.json"
 MAX_RECORDS = 5000  # 内存里最多保留这么多,旧的落盘但不再驻留
 MAX_TASKS = 200     # 内存里保留的任务数
 TASK_TIMEOUT_MS = 15000   # 任务超时时间:15 秒内没完成算超时
+
+# ---------- 第 7/8 周:按需图像 ----------
+IMAGE_DIR = BASE_DIR / "images"          # JPEG 落盘目录
+IMAGE_FILE = BASE_DIR / "images.jsonl"   # 图像元数据(关联 request_id/采集时间/视觉结果/反馈)
+MAX_IMAGES = 60                          # 保留上限(超过删最旧的文件),保证"最少保留"且不无限占盘
+MAX_IMAGE_BYTES = 2 * 1024 * 1024        # 单张上限 2MB,异常大的直接拒,避免误传撑爆内存
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
 
@@ -43,6 +50,64 @@ _records: deque[dict] = deque(maxlen=MAX_RECORDS)
 # 若用普通 Lock,在持有锁时调用 _persist_tasks() 会死锁。
 _task_lock = RLock()
 _tasks: dict[str, dict] = {}     # request_id -> task
+
+# 第 7/8 周:图像元数据。images.jsonl 里每条:
+#   image_id, request_id, group_id, device_id, ts_ms(板端采集时刻),
+#   received_at_ms(服务端收到时刻), w, h, size, source(capture/replay),
+#   task_status(收到图时任务状态), late(迟到/取消后的图), vision(第8周判定), feedback(人工纠错)
+_image_lock = RLock()
+_images: dict[str, dict] = {}    # image_id -> meta
+
+
+def _persist_images():
+    """图像元数据落盘(最近 MAX_IMAGES 条),便于重开核对。"""
+    try:
+        with _image_lock:
+            items = sorted(_images.values(), key=lambda x: x["received_at_ms"])[-MAX_IMAGES:]
+        with IMAGE_FILE.open("w", encoding="utf-8") as f:
+            for it in items:
+                f.write(json.dumps(it, ensure_ascii=False) + "\n")
+    except Exception as e:
+        print(f"[server] persist images failed: {e}")
+
+
+def _load_images():
+    if not IMAGE_FILE.exists():
+        return
+    try:
+        with IMAGE_FILE.open("r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    it = json.loads(line)
+                    if it.get("image_id"):
+                        _images[it["image_id"]] = it
+                except json.JSONDecodeError:
+                    continue
+        print(f"[server] loaded {len(_images)} image records")
+    except Exception as e:
+        print(f"[server] load images failed: {e}")
+
+
+def _prune_images():
+    """超过 MAX_IMAGES 时删最旧的 JPEG 文件(元数据仍可留在文件里做核对)。"""
+    try:
+        with _image_lock:
+            if len(_images) <= MAX_IMAGES:
+                return
+            old = sorted(_images.values(), key=lambda x: x["received_at_ms"])[:-MAX_IMAGES]
+            for it in old:
+                p = IMAGE_DIR / it["image_id"]
+                try:
+                    p.unlink(missing_ok=True)
+                except Exception:
+                    pass
+            for it in old:
+                _images.pop(it["image_id"], None)
+    except Exception as e:
+        print(f"[server] prune images failed: {e}")
 
 
 def _persist_tasks():
@@ -677,6 +742,45 @@ def _find_record_of_task(request_id: str):
     return None
 
 
+def _find_image_of_task(request_id: str):
+    """第 7 周:找到某次 snapshot 任务对应的那张图(按 request_id 精确关联)。
+
+    关键:绝不能"取最近一张图"来顶替 —— 那会把上次成功的图标成本次成功。
+    只有 request_id 完全一致的图才算这次任务的证据。
+    """
+    if not request_id:
+        return None
+    with _image_lock:
+        matches = [it for it in _images.values() if it.get("request_id") == request_id]
+    if not matches:
+        return None
+    return dict(max(matches, key=lambda x: x["received_at_ms"]))
+
+
+def _vision_answer(vres: dict) -> str:
+    """第 8 周:把视觉判定翻译成一句"看到了什么 + 还有什么不能确定"的话。
+
+    诚实纪律:
+      - 只说画面可用性/遮挡,不推断具体场景/位置/人身安全;
+      - confidence 是未校准的置信度,不写成准确率;
+      - rejected(低分)时明说"无法确定",不硬猜。
+    """
+    if not vres or vres.get("error"):
+        return "图像解析失败,无法给出画面判定。"
+    label = vres.get("label", "unknown")
+    conf = vres.get("confidence")
+    rejected = vres.get("rejected")
+    if rejected or label == "unknown":
+        return ("画面判定:无法确定(置信度低于阈值,系统不做判断)。"
+                "建议重新采集或人工纠正 —— 这个分数未经过校准,不能当成准确率。")
+    label_cn = vres.get("label_cn", label)
+    reasons = vres.get("reasons") or []
+    why = ";".join(reasons[:2])
+    conf_s = f"{conf:.2f}" if isinstance(conf, (int, float)) else "—"
+    return (f"画面判定:{label_cn}(置信度 {conf_s},这是未校准的置信度、不是准确率):{why}。"
+            "我只判断画面是否可用/是否被遮挡,不推断具体场景或位置。")
+
+
 # ============================================================
 #  第 5/6 周:语音交互 —— 会话、计时、取消与迟到结果隔离
 #
@@ -936,7 +1040,7 @@ def nlq_query():
             )
 
     # ---------------------------------------------------------- 动作类
-    elif intent in ("sample", "pause", "resume"):
+    elif intent in ("sample", "pause", "resume", "snapshot"):
         # 第 6 周:延迟注入(演示"慢响应")。睡眠期间用户可能点"停止",
         # 所以睡醒后第一件事是检查会话是否已被取消 —— 取消就不下发。
         if delay_ms:
@@ -984,6 +1088,30 @@ def nlq_query():
                     answer = f"板端回执已完成(耗时 {elapsed} ms),但没找到对应数据记录。"
             elif intent == "pause":
                 answer = f"已让板端暂停周期上报(耗时 {elapsed} ms),命令通道仍保持。"
+            elif intent == "snapshot":
+                # 第 7/8 周:按 request_id 精确关联这次抓拍的图,再用视觉基线判定。
+                # 若没有图(板端回执成功但没上传,或图迟到),如实说明,绝不拿旧图顶替。
+                img = _find_image_of_task(task_snapshot["request_id"])
+                if img and not img.get("late"):
+                    vres = img.get("vision") or {}
+                    data = {
+                        "image_id": img["image_id"],
+                        "image_url": f"/api/image/{img['image_id']}",
+                        "ts_ms": img.get("ts_ms"),
+                        "received_at_ms": img.get("received_at_ms"),
+                        "vision": vres,
+                        "feedback": img.get("feedback"),
+                    }
+                    captured = (time.strftime("%H:%M:%S", time.localtime(img["ts_ms"] / 1000))
+                                if img.get("ts_ms") else "未知时刻")
+                    answer = (f"抓拍成功(耗时 {elapsed} ms,画面采于 {captured}):"
+                              f"{_vision_answer(vres)}")
+                elif img and img.get("late"):
+                    data = {"image_id": img["image_id"], "late": True}
+                    answer = ("这次抓拍的图是取消/超时之后才到的「迟到结果」,已保存但不算本次采集成功。")
+                else:
+                    answer = ("板端回执抓拍完成(耗时 {0} ms),但没找到本次 request_id 对应的图像,"
+                              "我不会拿上一次的图冒充这次的结果。").format(elapsed)
             else:
                 answer = f"已让板端恢复周期上报(耗时 {elapsed} ms)。"
         elif status == "failed":
@@ -1015,7 +1143,8 @@ def nlq_query():
     else:  # unknown / empty
         answer = (
             f"没听懂「{text}」。目前我能处理这几类:"
-            "查当前值、查统计、查设备在线、查数据量、查按键事件、远程采集一次、暂停/恢复上报。"
+            "查当前值、查统计、查设备在线、查数据量、查按键事件、远程采集一次、"
+            "拍一张环境照片、暂停/恢复上报。"
             "输入「你能做什么」看完整示例。"
         )
 
@@ -1540,9 +1669,211 @@ def voice_log():
     return jsonify({"ok": True, "items": items, "count": len(items)})
 
 
+# ============================================================
+#  第 7 周:按需环境图像 —— 采集、存储、关联 request_id 与采集时间
+#  第 8 周:视觉基线判定 + 结构化反馈 + 人工纠错
+#
+#  关键纪律(对照任务卡"当堂验证"):
+#   - 一张图只在 POST /api/image 时产生,带唯一 request_id 与板端采集时刻 ts_ms;
+#   - "上次成功图像"绝不标成本次成功:前端/查询都按 request_id 精确关联,
+#     失败的 snapshot 任务没有新图,就不会拿到旧图冒充结果;
+#   - 采集失败保持明确 failed 状态(由 /api/ack 的 stage=failed 决定,见板端);
+#   - 图像元数据里保留接收时刻 received_at_ms(服务端)与采集时刻 ts_ms(板端),
+#     两者分离,能说明"采到的是哪一时刻的画面"。
+# ============================================================
+@app.post("/api/image")
+def receive_image(force_source: str | None = None):
+    """板端上传一张按需抓拍的 JPEG(二进制 body)。
+
+    query: group_id, device_id, request_id, ts_ms, w, h
+    返回: {ok, image_id, vision, late, ...}
+
+    source=capture 表示真实按需采集;replay 由 /api/image/replay 单独标记,
+    避免"回放的历史图"被当成真实推理证据(第 8 周备用路径纪律)。
+    force_source: 仅 replay 入口传入,强制把这张图标为回放。
+    """
+    raw = request.get_data(cache=False) or b""
+    if not raw:
+        return jsonify({"ok": False, "error": "empty image body"}), 400
+    if len(raw) > MAX_IMAGE_BYTES:
+        return jsonify({"ok": False, "error": f"image too large (>{MAX_IMAGE_BYTES} bytes)"}), 413
+
+    req_id = request.args.get("request_id", "").strip()
+    group_id = request.args.get("group_id", "").strip()
+    device_id = request.args.get("device_id", "").strip()
+    ts_raw = request.args.get("ts_ms", "").strip()
+    source = (force_source or request.args.get("source", "capture").strip() or "capture")
+    try:
+        ts_ms = int(float(ts_raw)) if ts_raw else None
+    except ValueError:
+        ts_ms = None
+    try:
+        w = int(request.args.get("w", 0) or 0)
+        h = int(request.args.get("h", 0) or 0)
+    except ValueError:
+        w = h = 0
+
+    now = int(time.time() * 1000)
+    image_id = f"img-{now}-{uuid.uuid4().hex[:6]}"
+
+    # 判定这张图是否属于"迟到结果":任务被取消 / 已超时 / 已失败才到的图。
+    # 图本身照常保存(它是真实采到的),但不会把任务状态改成 completed ——
+    # 任务状态的唯一来源是 /api/ack,这里绝不越权。
+    late = False
+    task_status_at_upload = None
+    if req_id:
+        with _task_lock:
+            task = _tasks.get(req_id)
+            if task:
+                _refresh_task_status(task)
+                task_status_at_upload = task["status"]
+                if task.get("cancelled") or task["status"] in ("timeout", "failed", "cancelled"):
+                    late = True
+                    task["late_ack"] = True
+                    task["note"] = (task.get("note") or "") + "[late image 已保存,不算本次成功]"
+        if late:
+            _persist_tasks()
+
+    # 第 8 周:跑视觉基线。解析失败时 vision 里带 error,不抛异常给板端。
+    vres = vision.analyze_bytes(raw)
+
+    meta = {
+        "image_id": image_id,
+        "request_id": req_id or None,
+        "group_id": group_id or None,
+        "device_id": device_id or None,
+        "ts_ms": ts_ms,                    # 板端采集时刻(墙上时钟,靠 /api/command 对表)
+        "received_at_ms": now,            # 服务端收到时刻
+        "capture_to_server_ms": (now - ts_ms) if ts_ms else None,
+        "w": w, "h": h, "size": len(raw),
+        "source": source,                 # capture / replay
+        "task_status": task_status_at_upload,
+        "late": late,
+        "vision": vres,
+        "feedback": None,                 # 第 8 周人工纠错入口
+    }
+
+    IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        (IMAGE_DIR / image_id).write_bytes(raw)
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"save image failed: {e}"}), 500
+
+    with _image_lock:
+        _images[image_id] = meta
+    _persist_images()
+    _prune_images()
+
+    print(f"[image] {image_id} req={req_id or '-'} {len(raw)}B "
+          f"label={vres.get('label')} late={late}")
+    return jsonify({
+        "ok": True,
+        "image_id": image_id,
+        "vision": vres,
+        "late": late,
+        "task_status": task_status_at_upload,
+        "note": "迟到图像已保存但不算本次采集成功" if late else
+                ("回放图像,不计入真实推理证据" if source == "replay" else ""),
+    })
+
+
+@app.post("/api/image/replay")
+def replay_image():
+    """第 7/8 周备用路径:上传一张"已授权的真实历史图",标为回放。
+
+    与 /api/image 相同,但强制 source=replay —— 它只用来练界面/反馈闭环,
+    不计入真实按需采集的证据。回放图不关联任务成功,late 判定也照常执行。
+    """
+    return receive_image(force_source="replay")
+
+
+@app.get("/api/images")
+def list_images():
+    """图像列表(不含二进制)。支持 group_id / request_id / limit。
+
+    request_id 过滤用于"这次任务对应的图是哪张"的精确关联 ——
+    第 7 周验收点:上一次成功的图不能出现在失败任务的证据里。
+    """
+    group_id = request.args.get("group_id", "").strip()
+    req_id = request.args.get("request_id", "").strip()
+    try:
+        limit = max(1, min(100, int(request.args.get("limit", 20))))
+    except ValueError:
+        limit = 20
+    with _image_lock:
+        items = [
+            dict(it) for it in _images.values()
+            if (not group_id or it.get("group_id") == group_id)
+            and (not req_id or it.get("request_id") == req_id)
+        ]
+    items.sort(key=lambda x: x["received_at_ms"], reverse=True)
+    return jsonify({"ok": True, "images": items[:limit], "count": len(items)})
+
+
+@app.get("/api/image/<image_id>")
+def get_image(image_id: str):
+    """返回 JPEG 二进制本身(前端 <img src> 指向这里)。"""
+    p = IMAGE_DIR / image_id
+    if not p.exists() or not p.is_file():
+        return jsonify({"ok": False, "error": "image not found"}), 404
+    return send_file(p, mimetype="image/jpeg", conditional=True)
+
+
+@app.get("/api/image/<image_id>/analysis")
+def get_image_analysis(image_id: str):
+    """第 8 周:单张图的视觉判定 + 输入/结果/反馈三者对应。"""
+    with _image_lock:
+        meta = _images.get(image_id)
+    if not meta:
+        return jsonify({"ok": False, "error": "image not found"}), 404
+    return jsonify({
+        "ok": True,
+        "image_id": image_id,
+        "input": {
+            "request_id": meta.get("request_id"),
+            "ts_ms": meta.get("ts_ms"),
+            "received_at_ms": meta.get("received_at_ms"),
+            "source": meta.get("source"),
+            "w": meta.get("w"), "h": meta.get("h"),
+        },
+        "result": meta.get("vision"),
+        "feedback": meta.get("feedback"),
+        "late": meta.get("late"),
+    })
+
+
+@app.post("/api/image/<image_id>/feedback")
+def image_feedback(image_id: str):
+    """第 8 周:人工纠错入口。
+
+    body: {"correct_label": "usable|occluded|...", "note": "..."}
+    保留输入、结果、反馈三者对应,便于"比较高分误判与正常样例"。
+    """
+    body = request.get_json(silent=True) or {}
+    correct = str(body.get("correct_label") or "").strip()
+    note = str(body.get("note") or "").strip()
+    if not correct:
+        return jsonify({"ok": False, "error": "correct_label is required"}), 400
+    with _image_lock:
+        meta = _images.get(image_id)
+        if not meta:
+            return jsonify({"ok": False, "error": "image not found"}), 404
+        meta["feedback"] = {
+            "correct_label": correct,
+            "note": note,
+            "at_ms": int(time.time() * 1000),
+            "original_label": (meta.get("vision") or {}).get("label"),
+            "original_confidence": (meta.get("vision") or {}).get("confidence"),
+        }
+        snapshot = dict(meta)
+    _persist_images()
+    return jsonify({"ok": True, "feedback": snapshot["feedback"]})
+
+
 if __name__ == "__main__":
     _load_existing()
     _load_tasks()
     _load_events()
+    _load_images()
     # 0.0.0.0 让板子能通过局域网 IP 访问
     app.run(host="0.0.0.0", port=8000, debug=False, threaded=True)

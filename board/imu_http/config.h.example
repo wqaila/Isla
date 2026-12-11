@@ -36,4 +36,17 @@
 //                    status="simulated"
 #define USE_QMA7981     1
 
+// ============================================================
+//   第 7 周:按需图像采集(板载 OV2640)
+//   硬件 = ESP32-S3-EYE,板载摄像头 I2C(SCCB)用专用引脚,无需外接线。
+//   1 = 启用:收到 snapshot 任务时抓一张 QVGA JPEG 上传到 /api/image,
+//       上传成功回 ack completed,失败(初始化/抓拍/上传)回 ack failed。
+//       只在任务触发时抓拍,不做周期采集(任务卡"只在请求/教学事件触发后取图")。
+//   0 = 关闭(摄像头初始化失败或排错时可先关,加速度采集链路不受影响)。
+//   注意:编译需 esp32-camera 库 + PSRAM 选项:
+//     FQBN: esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=opi
+//     库:   https://github.com/espressif/esp32-camera (Arduino 库索引里没有,需手动克隆到 libraries/)
+// ============================================================
+#define ENABLE_CAMERA   1
+
 #endif

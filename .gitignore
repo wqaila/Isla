@@ -61,3 +61,8 @@ Thumbs.db
 server/models/
 # 语音交互日志(运行时数据,同 data.json 处理)
 server/voice_log.jsonl
+
+# ----- 第 7/8 周:按需图像(运行时数据,同 data.json 处理) -----
+# 抓拍的 JPEG 本体 + 图像元数据(含视觉判定/反馈,运行时生成)
+server/images/
+server/images.jsonl

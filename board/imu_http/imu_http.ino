@@ -43,6 +43,33 @@
   bool lcd_ok = false;
 #endif
 
+// ---------- 第 7 周:板载 OV2640 摄像头(按需抓拍) ----------
+#if ENABLE_CAMERA
+  #include "esp_camera.h"
+
+  // ESP32-S3-EYE 官方摄像头引脚(与 LCD/按键不冲突;
+  // SCCB 的 SDA/SCL 与 QMA7981 共用 GPIO4/5,两者地址不同可共存)
+  #define CAM_PIN_PWDN    -1
+  #define CAM_PIN_RESET   -1
+  #define CAM_PIN_XCLK    15
+  #define CAM_PIN_SIOD     4
+  #define CAM_PIN_SIOC     5
+  #define CAM_PIN_D7      16
+  #define CAM_PIN_D6      17
+  #define CAM_PIN_D5      18
+  #define CAM_PIN_D4      12
+  #define CAM_PIN_D3      10
+  #define CAM_PIN_D2       8
+  #define CAM_PIN_D1       9
+  #define CAM_PIN_D0      11
+  #define CAM_PIN_VSYNC    6
+  #define CAM_PIN_HREF     7
+  #define CAM_PIN_PCLK    13
+
+  static bool camera_ready = false;
+  static bool camera_tried = false;
+#endif
+
 // ---------- QMA7981 定义 ----------
 static const uint8_t QMA_ADDR    = 0x12;   // 7 位 I2C 地址
 static const int     I2C_SDA     = 4;      // S3-EYE 板载 I2C
@@ -434,6 +461,88 @@ static void send_ack(const char *req_id, const char *stage, const char *note = "
   http.end();
 }
 
+// ============================================================
+//  第 7 周:按需图像采集(板载 OV2640)
+//  设计:懒初始化 —— 只有收到 snapshot 任务才初始化摄像头,
+//        初始化失败不影响 IMU 主链路(如实回 failed,不假装成功)。
+// ============================================================
+#if ENABLE_CAMERA
+static bool camera_init_once() {
+  if (camera_ready) return true;
+  camera_config_t cfg = {};
+  cfg.ledc_channel  = LEDC_CHANNEL_0;
+  cfg.ledc_timer    = LEDC_TIMER_0;
+  cfg.pin_pwdn      = CAM_PIN_PWDN;
+  cfg.pin_reset     = CAM_PIN_RESET;
+  cfg.pin_xclk      = CAM_PIN_XCLK;
+  cfg.pin_sccb_sda  = CAM_PIN_SIOD;
+  cfg.pin_sccb_scl  = CAM_PIN_SIOC;
+  cfg.pin_d7 = CAM_PIN_D7; cfg.pin_d6 = CAM_PIN_D6;
+  cfg.pin_d5 = CAM_PIN_D5; cfg.pin_d4 = CAM_PIN_D4;
+  cfg.pin_d3 = CAM_PIN_D3; cfg.pin_d2 = CAM_PIN_D2;
+  cfg.pin_d1 = CAM_PIN_D1; cfg.pin_d0 = CAM_PIN_D0;
+  cfg.pin_vsync = CAM_PIN_VSYNC;
+  cfg.pin_href  = CAM_PIN_HREF;
+  cfg.pin_pclk  = CAM_PIN_PCLK;
+  cfg.xclk_freq_hz = 20000000;
+  cfg.pixel_format = PIXFORMAT_JPEG;
+  cfg.frame_size   = FRAMESIZE_QVGA;      // 320x240,够用且上传快
+  cfg.jpeg_quality = 12;                  // 0~63,越小质量越高
+  cfg.fb_count     = 1;
+  cfg.fb_location  = CAMERA_FB_IN_PSRAM;  // S3-EYE 有 8MB PSRAM
+  cfg.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
+  cfg.sccb_i2c_port = -1;                 // 用上面指定的 SCCB 引脚
+
+  esp_err_t err = esp_camera_init(&cfg);
+  camera_tried = true;
+  if (err != ESP_OK) {
+    Serial.printf("[CAM] init failed: 0x%x\n", err);
+    return false;
+  }
+  camera_ready = true;
+  Serial.println("[CAM] OV2640 ready (QVGA JPEG)");
+  return true;
+}
+
+// 上传 JPEG 到 /api/image(二进制 body),带 request_id 与采集时刻
+static bool upload_image(const char *req_id, camera_fb_t *fb, long long captured_ms) {
+  HTTPClient http;
+  http.setTimeout(6000);
+  http.setConnectTimeout(3000);
+  String url = String("http://") + SERVER_HOST + ":" + SERVER_PORT + "/api/image"
+             + "?group_id=" + GROUP_ID + "&device_id=" + DEVICE_ID
+             + "&request_id=" + req_id
+             + "&ts_ms=" + String(captured_ms)
+             + "&w=" + String((int)fb->width)
+             + "&h=" + String((int)fb->height);
+  http.begin(url);
+  http.addHeader("Content-Type", "image/jpeg");
+  int code = http.POST(fb->buf, fb->len);
+  Serial.printf("[CAM] upload %u bytes -> %d\n", (unsigned)fb->len, code);
+  http.end();
+  return code == 200;
+}
+
+static void capture_and_upload(const char *req_id) {
+  send_ack(req_id, "received", "capturing");
+  if (!camera_init_once()) {
+    send_ack(req_id, "failed", "camera init failed");
+    return;
+  }
+  long long captured = time_synced ? ((long long)millis() + time_offset_ms) : (long long)millis();
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) {
+    Serial.println("[CAM] fb_get failed");
+    send_ack(req_id, "failed", "camera capture failed");
+    return;
+  }
+  bool ok = upload_image(req_id, fb, captured);
+  esp_camera_fb_return(fb);
+  if (ok) send_ack(req_id, "completed", "image uploaded");
+  else    send_ack(req_id, "failed", "image upload failed");
+}
+#endif
+
 // 轮询服务器有没有派给自己的任务
 static void poll_command() {
   HTTPClient http;
@@ -485,6 +594,11 @@ static void poll_command() {
     periodic_paused = false;
     send_ack(req_id, "completed", "periodic resumed");
     Serial.println("[CMD] 已恢复周期上报");
+#if ENABLE_CAMERA
+  } else if (strcmp(action, "snapshot") == 0) {
+    // 第 7 周:按需抓拍一张,上传后回 completed;失败如实回 failed
+    capture_and_upload(req_id);
+#endif
   } else {
     // 默认 sample:先回执"已接收",再立即采一次并带上 request_id 上传
     send_ack(req_id, "received");

@@ -189,6 +189,7 @@
           <button class="btn small" type="button" data-nlq="有多少条数据">数据量</button>
           <button class="btn small" type="button" data-nlq="最近有几次按键触发">按键次数</button>
           <button class="btn small" type="button" data-nlq="采集一次">🎯 采集一次</button>
+          <button class="btn small" type="button" data-nlq="抓拍一张环境照片">📷 抓拍一张</button>
           <button class="btn small" type="button" data-nlq="你能做什么">帮助</button>
         </div>
       </div>
@@ -265,6 +266,32 @@
         第 6 周规则:<b>取消后迟到的结果不会重新播放或触发动作</b>;新任务不会覆盖旧任务的结果
         (每次交互有独立 session_id,动作类另有 request_id,见右侧「最近会话」与
         <code>/api/voice/log</code> 日志)。
+      </div>
+    </section>
+
+    <!-- ========== 按需环境图像 + 视觉反馈(第 7/8 周) ========== -->
+    <section class="card" id="imageCard">
+      <div class="card-head">
+        <h2>按需环境图像 · 视觉反馈</h2>
+        <div class="card-actions">
+          <button id="imageCaptureBtn" class="btn small primary" type="button">📷 抓拍一张</button>
+          <button id="imageRefreshBtn" class="btn small" type="button">刷新列表</button>
+        </div>
+      </div>
+      <div class="image-capture-status" id="imageCaptureStatus" style="margin-bottom:10px">
+        <span class="muted">只在点「抓拍」时才取图。板端收到 snapshot 任务后抓一张 JPEG 并回执。</span>
+      </div>
+      <div id="imageDetail">
+        <div class="muted">还没有选中图像。抓拍一张,或从下方列表点选。</div>
+      </div>
+      <div class="img-strip-title">最近图像(按 request_id 与任务精确关联)</div>
+      <div class="img-strip" id="imageStrip"></div>
+      <div class="hint">
+        <b>采到的是哪一时刻的画面</b>:每张图都带板端采集时刻 ts_ms 与服务端接收时刻(received_at_ms),
+        两者分列显示。<b>上次成功的图不会被标成本次成功</b> —— 抓拍按唯一 request_id 关联,
+        失败/取消/迟到的任务拿不到旧图充数。
+        视觉判定只回答"画面是否可用 / 是否被遮挡",置信度是<b>未校准的置信度、不是准确率</b>,
+        也<b>不推断</b>具体场景、位置或人身安全;低分/拒识时明说"无法确定"。
       </div>
     </section>
 
@@ -348,6 +375,7 @@
   <script src="{{ url_for('static', filename='js/api.js') }}"></script>
   <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
   <script src="{{ url_for('static', filename='js/voice.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/image.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

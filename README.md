@@ -114,16 +114,17 @@ python app.py
 | `POST /api/nlq` | 一句话进,答案出。体:`{text, group_id, wait}`;返回 `{intent, parsed, answer, data, task}` |
 
 支持的意图:`latest`(当前值)/ `stats`(统计)/ `count`(数据量)/ `device_status`(在线吗)/
-`events`(按键次数)/ `sample`(采集一次)/ `pause` / `resume` / `help`。
+`events`(按键次数)/ `sample`(采集一次)/ `snapshot`(抓拍一张环境图像)/ `pause` / `resume` / `help`。
 解析发生在 `server/nlq.py` —— **纯规则匹配,不调用任何大模型 API,断网也能跑**,
 并把命中的关键词一并返回,判错了页面上一眼看得出。
-动作类(`sample`/`pause`/`resume`)复用第 2 周的 `_new_task()`,与"远程采集任务"卡片同一条代码路径。
+动作类(`sample`/`snapshot`/`pause`/`resume`)复用第 2 周的 `_new_task()`,与"远程采集任务"卡片同一条代码路径。
+`snapshot` 规则放在 `sample` 之前,避免"抓拍一张"里的"抓"字被误判成加速度采集。
 
 **第 2 周:远程采集指令(命令通道)**
 
 | 接口 | 说明 |
 |------|------|
-| `POST /api/task` | 创建任务(体:`{group_id, action}`,action = `sample`/`pause`/`resume`),返回 `request_id` |
+| `POST /api/task` | 创建任务(体:`{group_id, action}`,action = `sample`/`pause`/`resume`/`snapshot`),返回 `request_id` |
 | `GET /api/command` | **板端轮询**领取待执行任务(1s 一次),无任务时返回空 |
 | `POST /api/ack` | 板端回执(已接收 / 执行完成 / 失败) |
 | `GET /api/task/<request_id>` | 查单个任务状态与耗时 |
@@ -164,6 +165,21 @@ EV_IDLE ──按下 BOOT──> EV_LOCAL ──POST 成功──> EV_SENT ─�
 - **断网时停在 `EV_LOCAL`**:屏幕显示黄色 + 红边框 + `NOT delivered`,
   绝不会显示"对方已收到";服务端也不会凭空生成该事件的记录。
 - 事件持久化在 `server/events.json`。
+
+**第 7/8 周:按需环境图像 + 视觉反馈**
+
+| 接口 | 说明 |
+|------|------|
+| `POST /api/image?group_id=&device_id=&request_id=&ts_ms=&w=&h=` | 板端上传 JPEG(二进制 body)。ts_ms = 板端采集时刻,服务端另记 received_at_ms |
+| `POST /api/image/replay` | 上传已授权历史图,强制标 `source=replay`,不计真实证据 |
+| `GET /api/images?group_id=&request_id=&limit=` | 图像列表(元数据,可按 request_id 精确过滤) |
+| `GET /api/image/<image_id>` | 取 JPEG 二进制(供 `<img src>` 用) |
+| `GET /api/image/<image_id>/analysis` | 视觉判定 + input/result/feedback 三者对应 |
+| `POST /api/image/<image_id>/feedback` | 人工纠错(体:`{correct_label, note}`),保留原判/原分 |
+
+- 图像存 `server/images/`,元数据存 `server/images.jsonl`,超过 60 张删最旧。
+- **上次成功的图绝不标成本次**:前端/查询按 request_id 精确关联;迟到图(取消/超时后到)标 `late=True`,任务状态由 `/api/ack` 唯一决定。
+- 视觉判定只回答"画面可用 / 遮挡",置信度**未校准、不是准确率**,不推断场景/位置/人身安全(见 `server/vision.py`)。
 
 ### 2.2 Web 平台功能
 
@@ -291,7 +307,14 @@ python scripts\find_local_ip.py
 #define GROUP_ID        "G03"
 #define DEVICE_ID       "esp32s3-eye-01"
 #define USE_QMA7981     1                    // 1=读板载传感器;0=合成演示数据
+#define ENABLE_WEEK3    1                    // 1=按键+LCD物理反馈(第3周)
+#define ENABLE_CAMERA   1                    // 1=收到 snapshot 任务抓一张 JPEG(第7周,需 PSRAM)
 ```
+
+> **摄像头(第 7 周)**:`ENABLE_CAMERA=1` 时需 PSRAM 与 esp32-camera 库;
+> 初始化失败会如实回 ack failed,不影响 IMU 主链路。排错时可先置 0 关掉。
+> 库安装:`git clone --depth 1 https://github.com/espressif/esp32-camera.git <Arduino libraries>/esp32-camera`
+> (Arduino 库索引里没有 esp32-camera,需手动克隆)。
 
 ### 4.4 烧录 & 验证
 
@@ -301,10 +324,11 @@ python scripts\find_local_ip.py
 CLI="/c/Program Files/Arduino CLI/arduino-cli.exe"
 
 # 1) 编译(必须带 CDCOnBoot=cdc,否则串口输出走 UART0,USB 口看不到)
-"$CLI" compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc" board/imu_http
+#    第 7 周开了摄像头时还需 PSRAM=opi(帧缓冲放 PSRAM),否则 OV2640 初始化失败
+"$CLI" compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=opi" board/imu_http
 
 # 2) 上传(端口是烧录口,通常 COM5)
-"$CLI" upload -p COM5 --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc" board/imu_http
+"$CLI" upload -p COM5 --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=opi" board/imu_http
 
 # 3) ⚠️ 必须复位!否则程序不会启动(S3-EYE 无 UART 桥接,自动复位信号传不到)
 ESPTOOL="/c/Users/user/AppData/Local/Arduino15/packages/esp32/tools/esptool_py/5.3.1/esptool.exe"
@@ -470,6 +494,49 @@ server/.venv/Scripts/python.exe scripts/verify_week6.py   # 自动项 19/19,约 
 > 迟到结果(回执/数据)只记录不生效;响应回来时"已经不是当前会话"的一律丢弃。
 > 实测修复过一个真 bug:迟到**数据**通道曾覆盖取消状态(见 week6 文档第四节)。
 
+### 5.7 第 7 周:按需获取一张环境图像
+
+完整验证报告见 `docs/week7-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week7.py   # 自动项 21/21
+```
+
+覆盖:快照任务创建、图像按 request_id 精确关联、**上次成功的图不算本次**、采集时刻/接收时刻分离、
+取消/超时的迟到图隔离、failed 不回退、回放标记、JPEG 可取回。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 按需抓拍 | 页面「📷 抓拍一张」或说「抓拍一张环境照片」 | 采集中 → 成功/failed;只在请求时取图 |
+| 采集时刻 | 看图像卡片"采集 / 接收"两个时间 | 分列显示,能回答"哪一时刻的画面" |
+| 上次图不冒充 | 板子离线时抓拍 | 明确报超时/失败,不拿旧图当本次成功 |
+| 回放练习 | `POST /api/image/replay` 上传授权历史图 | 标 `source=replay`,不计真实证据 |
+
+> **真机已验(2026-12-11)**:新板 COM10 烧录摄像头固件后真实抓拍成功 ——
+> `capture_to_server_ms=125`,NLQ「抓拍一张环境照片」全链路 1770ms 打通;
+> 浏览器 UI 冒烟 `scripts/verify_image_ui.js` 9/9。详见 week7 文档第五节。
+
+### 5.8 第 8 周:把视觉推理结果变成可理解反馈
+
+完整验证报告见 `docs/week8-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week8.py   # 自动项 22/22
+```
+
+覆盖:四种典型画面的标签判定、结构化结果字段、拒识机制、诚实声明、输入/结果/反馈三者对应、
+人工纠错入口、高分误判对照、无图时不谎报画面。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 视觉反馈 | 抓拍后看图像卡片判定区 | 标签 + 置信度 + 依据 + 模型版本 |
+| 遮挡/不可用 | 用手挡镜头再抓 | 判"遮挡/不可用",低分时明说"无法确定" |
+| 人工纠错 | 选中图 → 选正确标签 + 说明 → 提交 | 显示"原判→纠正"对照,保留原分 |
+| 重新采集 | 移开手点「↻ 重新抓拍」 | 判回"画面可用",两次置信度可对比 |
+
+> **诚实边界**:这是启发式基线,置信度是**未校准的置信度、不是准确率**;
+> 只判"画面能不能用 / 是否被遮挡",**不推断**场景类别、精确位置或人身安全。
+
 ---
 
 ## 6. 排错(嵌入式开发排错过程)
@@ -534,7 +601,11 @@ D:\kechengrenwu\123\
 │   ├── arduino-ide-setup.md   # Arduino IDE 安装 + 打开 .ino + 烧录全流程(新手看这个)
 │   ├── week2-verification.md  # 第 2 周验证报告(脚本自动生成,含原始输出)
 │   └── week3-verification.md  # 第 3 周验证报告(按键闭环 + 离线本地确认)
-│   └── week4-verification.md  # 第 4 周验证报告(自然语言查询 + 不谎报成功)
+│   ├── week4-verification.md  # 第 4 周验证报告(自然语言查询 + 不谎报成功)
+│   ├── week5-verification.md  # 第 5 周验证报告(语音助手 + 离线授权录音)
+│   ├── week6-verification.md  # 第 6 周验证报告(澄清/停止 + 迟到隔离)
+│   ├── week7-verification.md  # 第 7 周验证报告(按需环境图像 + 采集时间)
+│   ├── week8-verification.md  # 第 8 周验证报告(视觉反馈 + 人工纠错)
 │   └── 项目完整记录.md         # 开发全过程记录:功能/验证/排错/待办
 ├── board\
 │   ├── imu_http\              # 主 sketch(文件夹名必须与 .ino 同名)
@@ -553,14 +624,17 @@ D:\kechengrenwu\123\
 │       └── serial_test.ino    # 最小串口测试(排查 USB CDC 是否正常)
 ├── build\                     # 编译产物(.bin/.elf/.map),已 gitignore
 ├── server\
-│   ├── app.py                 # Flask 接收 + 查询 + 任务指令 + 事件 + 自然语言查询
-│   ├── nlq.py                 # 第 4 周:意图解析(纯规则,可离线单测)
+│   ├── app.py                 # Flask 接收 + 查询 + 任务指令 + 事件 + 自然语言 + 图像 + 视觉反馈
+│   ├── nlq.py                 # 第 4 周:意图解析(纯规则,可离线单测,含第7周 snapshot)
+│   ├── vision.py              # 第 8 周:视觉基线(画面可用性/遮挡,启发式,未校准)
 │   ├── requirements.txt
-│   ├── templates\index.html    # Web 页面(第 2 周远程采集 + 第 3 周事件 + 第 4 周自然语言查询卡片)
+│   ├── templates\index.html    # Web 页面(远程采集/事件/自然语言/语音/环境图像卡片)
 │   ├── static\
 │   │   ├── css\style.css      # 样式
-│   │   ├── js\                # config / utils / api / charts / app
+│   │   ├── js\                # config / utils / api / charts / voice / image / app
 │   │   └── vendor\chart.umd.min.js  # Chart.js 本地化,不依赖 CDN
+│   ├── images\                # 第 7 周:按需抓拍的 JPEG(运行时生成)
+│   ├── images.jsonl           # 第 7/8 周图像元数据(request_id/双时刻/视觉判定/反馈)
 │   ├── tasks.json             # 第 2 周任务持久化(运行时生成)
 │   ├── events.json            # 第 3 周事件持久化(运行时生成)
 │   └── data.json              # 运行时生成,落盘原始记录(**JSONL,每行一条**)
@@ -574,6 +648,10 @@ D:\kechengrenwu\123\
     ├── health.py              # 探测 /api/health 和 /api/latest
     ├── verify_week2.py        # 第 2 周自动验证(17 项,--manual 跑人工项)
     ├── verify_week4.py        # 第 4 周自动验证(意图 + 数值一致性 + 动作类不谎报)
+    ├── verify_week5.py        # 第 5 周自动验证(语音入口 + Vosk 离线 + TTS)
+    ├── verify_week6.py        # 第 6 周自动验证(澄清/停止 + 迟到隔离)
+    ├── verify_week7.py        # 第 7 周自动验证(图像上传/关联/隔离,21 项)
+    ├── verify_week8.py        # 第 8 周自动验证(视觉判定/反馈闭环/诚实边界,22 项)
     └── verify_ui.js           # Web UI 冒烟:puppeteer-core 驱动系统 Edge 真实点击(--shots 产出演示截图)
     └── push_to_github.bat     # 一键推送到 GitHub
 ```

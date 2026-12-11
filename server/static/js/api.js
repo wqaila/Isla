@@ -168,7 +168,30 @@ const Api = (() => {
     return request(`${CONFIG.api.voiceLog}?limit=${limit}&_=${nowMs()}`);
   }
 
+  // ---------- 第 7/8 周:环境图像与视觉反馈 ----------
+  /** 图像列表(元数据,不含二进制)。可按 request_id 精确过滤。 */
+  function images(groupId, { limit = 8, requestId = "" } = {}) {
+    let u = `${CONFIG.api.imageList}?limit=${limit}&_=${nowMs()}`;
+    if (groupId) u += `&group_id=${encodeURIComponent(groupId)}`;
+    if (requestId) u += `&request_id=${encodeURIComponent(requestId)}`;
+    return request(u);
+  }
+  /** 图像 URL(<img src> 直接用) */
+  function imageUrl(imageId) {
+    return `${CONFIG.api.imageGet}/${encodeURIComponent(imageId)}`;
+  }
+  /** 单张图的视觉判定 + 输入/结果/反馈 */
+  function imageAnalysis(imageId) {
+    return request(`${CONFIG.api.imageAnalysis}/${encodeURIComponent(imageId)}/analysis?_=${nowMs()}`);
+  }
+  /** 人工纠错入口 */
+  function imageFeedback(imageId, correctLabel, note = "") {
+    return postJson(`${CONFIG.api.imageFeedback}/${encodeURIComponent(imageId)}/feedback`,
+                    { correct_label: correctLabel, note });
+  }
+
   return { request, postJson, latest, history, stats, health, groups, exportCsvUrl,
            createTask, getTask, tasks, events, ackEvent, cancelEvent, nlqQuery,
-           voiceAsr, voiceCancel, voiceLog };
+           voiceAsr, voiceCancel, voiceLog,
+           images, imageUrl, imageAnalysis, imageFeedback };
 })();

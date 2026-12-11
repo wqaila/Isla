@@ -186,8 +186,14 @@ def main():
         canc = [i for i in items if i.get("cancelled")]
         check("W6-6a 动作类日志带 request_id", len(acts) >= 1, f"{len(acts)} 条")
         check("W6-6b 取消会话被记录", len(canc) >= 1, f"{len(canc)} 条")
+        # 只看本周自己的会话(vs-w6-*),避免被其它周/其它脚本写进共享
+        # voice_log.jsonl 的条目(如第 7/8 周的 snapshot 入口)误伤。
+        w6_items = [i for i in items if str(i.get("session_id") or "").startswith("vs-w6-")]
         check("W6-6c 时序三项齐全(输入→反馈)",
-              all(i.get("first_feedback_ms") is not None or i.get("cancelled") for i in items[-6:]))
+              len(w6_items) >= 1 and all(
+                  i.get("first_feedback_ms") is not None or i.get("cancelled")
+                  for i in w6_items),
+              f"本周会话 {len(w6_items)} 条")
         # 迟到回执的权威记录在任务上(见 W6-2d:late_ack=True),日志侧验证:
         # 取消会话 + 两种入口都能在日志里区分
         chans = {i.get("channel") for i in items}

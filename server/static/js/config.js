@@ -25,6 +25,17 @@ const CONFIG = {
     voiceAsr: "/api/voice/asr",       // POST 授权录音文件识别(备用路径)
     voiceCancel: "/api/voice/cancel", // POST 取消当前语音交互
     voiceLog: "/api/voice/log",       // GET 交互日志(时序记录)
+    // 第 7/8 周:按需环境图像 + 视觉反馈
+    imageList: "/api/images",         // GET 图像列表(元数据)
+    imageGet: "/api/image",           // GET /api/image/<id> 取 JPEG
+    imageAnalysis: "/api/image",      // GET /api/image/<id>/analysis 视觉判定
+    imageFeedback: "/api/image",      // POST /api/image/<id>/feedback 人工纠错
+  },
+
+  // ---------- 环境图像与视觉反馈(第 7/8 周) ----------
+  image: {
+    listLimit: 8,            // 图像列表展示条数
+    autoRefreshMs: 5000,     // 图像列表轮询间隔(图像不是高频数据,5s 足够)
   },
 
   // ---------- 远程采集任务 ----------

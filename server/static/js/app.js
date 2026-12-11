@@ -650,7 +650,7 @@
   }
 
   // ---------- 远程采集任务(第 2 周) ----------
-  const TASK_ACTION_TEXT = { sample: "采集一次", pause: "暂停周期上报", resume: "恢复周期上报" };
+  const TASK_ACTION_TEXT = { sample: "采集一次", pause: "暂停周期上报", resume: "恢复周期上报", snapshot: "抓拍一张" };
   const TASK_STATUS_TEXT = {
     pending: "待领取", received: "设备已领取", completed: "已完成",
     failed: "失败", timeout: "超时",
@@ -729,6 +729,10 @@
           if (st === "completed") {
             toast(`任务完成(${resp.task.elapsed_ms} ms)`);
             if (resp.task.action === "sample") refresh(true); // 采集完成立即拉新数据
+            // 第 7/8 周:抓拍完成刷新图像卡片
+            if (resp.task.action === "snapshot" && window.ImageView) {
+              window.ImageView.refreshList();
+            }
           } else if (st === "timeout") {
             toast("任务超时:设备未响应");
           } else {
@@ -833,6 +837,7 @@
     latest: "查当前值", stats: "查统计", count: "查数据量",
     device_status: "查设备状态", events: "查按键事件",
     sample: "远程采集", pause: "暂停上报", resume: "恢复上报",
+    snapshot: "环境抓拍",
     help: "帮助", unknown: "没听懂", empty: "空输入",
   };
 
@@ -919,8 +924,12 @@
 
     // 动作类走的是第 2 周的任务通道,这里让两张卡片保持一致;
     // 采集成功才立刻拉新数据 —— 超时/失败不谎报"已完成"。
-    if (["sample", "pause", "resume"].indexOf(resp.intent) >= 0) {
+    if (["sample", "pause", "resume", "snapshot"].indexOf(resp.intent) >= 0) {
       loadTaskHistory();
+      // 第 7/8 周:抓拍类动作刷新图像卡片(按 request_id 精确关联,不拿旧图充数)
+      if (resp.intent === "snapshot" && window.ImageView) {
+        window.ImageView.refreshList();
+      }
       if (resp.intent === "sample" && resp.task && resp.task.status === "completed") {
         refresh(true);
         toast("采集完成");
@@ -961,8 +970,11 @@
       askNlq: (text, opts) => askNlq(text, opts),
       reloadTaskHistory: () => loadTaskHistory(),
       intentText: (k) => NLQ_INTENT_TEXT[k] || k,
+      toast: (msg) => toast(msg),
+      reloadImages: () => (window.ImageView ? window.ImageView.refreshList() : null),
     };
     if (window.Voice) Voice.init();
+    if (window.ImageView) ImageView.init();
 
     setSystemStatus("idle", "正在连接…");
     setBanner("info", "正在连接数据服务…");
