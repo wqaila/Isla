@@ -246,9 +246,13 @@ bool qma_calibrate() {
       delay(400);
       continue;
     }
-    if (med < NOMINAL * 0.5f || med > NOMINAL * 2.0f) {
-      Serial.printf("[QMA] 第 %d 轮:测得 %.0f LSB/g,超出合理区间 %.0f~%.0f,判定无效\n",
-                    round + 1, med, NOMINAL * 0.5f, NOMINAL * 2.0f);
+    // 合理区间放宽到 128~8192 LSB/g:
+    // QMA7981 兼容型号的灵敏度差异很大(实测两块板:一块 414,一块约 4800 LSB/g),
+    // 原来限制在标称值的 0.5~2 倍会把新板判成"无效"并退回标称值,导致读数放大数倍。
+    // 运动检测已由上面的 RSD(3%)把关,这里放宽只是去掉对芯片批次的假设。
+    if (med < 128.0f || med > 8192.0f) {
+      Serial.printf("[QMA] 第 %d 轮:测得 %.0f LSB/g,超出合理区间 128~8192,判定无效\n",
+                    round + 1, med);
       delay(400);
       continue;
     }
@@ -276,6 +280,17 @@ static void sim_generate(float t, float &ax_g, float &ay_g, float &az_g) {
 // ---------- WiFi ----------
 void wifi_connect() {
   WiFi.mode(WIFI_STA);
+#if USE_STATIC_IP
+  // 静态 IP:某些路由器/网络下 DHCP 不响应(能关联但拿不到 IP),
+  // 这里直接配死地址,与电脑同网段。
+  IPAddress ip, gw, mask, dns;
+  ip.fromString(STATIC_IP);
+  gw.fromString(STATIC_GATEWAY);
+  mask.fromString(STATIC_MASK);
+  dns.fromString(STATIC_DNS);
+  WiFi.config(ip, gw, mask, dns);
+  Serial.printf("[WiFi] static IP %s gw %s\n", STATIC_IP, STATIC_GATEWAY);
+#endif
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.printf("[WiFi] connecting to %s ", WIFI_SSID);
   unsigned long t0 = millis();

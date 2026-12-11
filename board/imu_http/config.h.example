@@ -13,6 +13,15 @@
 #define SERVER_HOST     "192.168.1.100"
 #define SERVER_PORT     8000
 
+// 静态 IP(可选)
+// 默认用 DHCP。若遇到"能关联 AP 但一直拿不到 IP"(某些路由器/网络会这样),
+// 把 USE_STATIC_IP 置 1,并填与电脑同网段的空闲地址。
+#define USE_STATIC_IP   0
+#define STATIC_IP       "192.168.1.233"
+#define STATIC_GATEWAY  "192.168.1.1"
+#define STATIC_MASK     "255.255.255.0"
+#define STATIC_DNS      "192.168.1.1"
+
 // 分组与设备标识(任务卡"提交与迁移"需要)
 #define GROUP_ID        "G03"
 #define DEVICE_ID       "esp32s3-eye-01"
