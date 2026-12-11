@@ -370,7 +370,7 @@ def _describe_all(rows: list[dict]) -> dict:
         "record_count": len(rows),
         "duration_s": round((recv[-1] - recv[0]) / 1000.0, 2) if len(recv) > 1 else 0,
         "actual_hz": None,
-        "expected_hz": 1.0,          # 板端设计为 1s 一条
+        "expected_hz": 5.0,          # 板端设计为 200ms 一条(5Hz)
         "gap_count": 0,
         "max_gap_ms": 0,
         "duplicate_ts": 0,
@@ -389,9 +389,14 @@ def _describe_all(rows: list[dict]) -> dict:
         ts_list = [r.get("ts_ms") for r in rows if r.get("ts_ms") is not None]
         quality["duplicate_ts"] = len(ts_list) - len(set(ts_list))
 
-        # 质量分:按时长内实际收到的比例(满分 100)
-        expected = span_s * quality["expected_hz"]
-        ratio = (len(recv) / expected) if expected > 0 else 0
+        # 质量分:按"断流"计分,而不是拿吞吐对比理论频率。
+        # 板端是"采样 20Hz + 每 200ms 上传一次",HTTP 往返 100~600ms 属正常,
+        # 实际稳定在 3.5~4.5Hz 是设计使然,不该被判成丢数据;
+        # 真正的问题是"长时间没有新记录"(断流/离线),按缺口的超出部分扣分。
+        long_gaps = [g for g in gaps if g > 1000]          # 超过 1 秒算一次断流
+        lost_ms = sum(g - 200 for g in long_gaps)          # 超出正常周期的部分
+        span_ms = max(1.0, span_s * 1000.0)
+        ratio = 1.0 - lost_ms / span_ms
         quality["score"] = int(max(0, min(100, round(ratio * 100))))
 
     return {

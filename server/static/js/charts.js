@@ -14,10 +14,34 @@ const Charts = (() => {
   let chartHistory = null; // 历史数据
 
   // 数据缓冲(前端保留最近 N 点)
+  // 用真实时间戳 ts 作为 x 轴坐标(线性时间轴),不再用分类 labels:
+  // 分类轴下每来一个新点,所有点整体左移一格 —— 这就是"实时曲线一直在跳"的根源。
   const buf = {
-    labels: [],
+    ts: [],
     x: [], y: [], z: [], mag: [],
   };
+
+  /**
+   * 实时图用固定量程:量程永不跳动,曲线形状只反映真实数据。
+   * XYZ:-15~+15 m/s²(覆盖任意姿态下的重力分量);合加速度:0~30 m/s²。
+   * 超出量程的冲击值会被裁掉(异常检测卡片仍会给出告警)。
+   */
+  function fixYRange(opts, min, max) {
+    opts.scales.y.min = min;
+    opts.scales.y.max = max;
+    return opts;
+  }
+
+  /** 统一把 x 轴设为线性时间轴(毫秒),刻度用 HH:MM:SS 显示 */
+  function useTimeAxis(opts) {
+    opts.scales.x.type = "linear";
+    opts.scales.x.ticks = {
+      maxTicksLimit: 6,
+      font: { size: 10 },
+      callback: (v) => fmtTime(v),
+    };
+    return opts;
+  }
 
   const baseOpts = (yTitle, fps) => {
     const f = fps || CONFIG.chart.fps;
@@ -25,6 +49,8 @@ const Charts = (() => {
     return {
       responsive: true,
       maintainAspectRatio: false,
+      // 容器尺寸变化时防抖,避免"resize → 重排 → 再 resize"的抖动循环
+      resizeDelay: 200,
       // 动画时长跟随数据更新间隔,曲线持续平滑移动
       animation: {
         duration: animMs,
@@ -32,7 +58,7 @@ const Charts = (() => {
       },
       animations: {
         y: { duration: animMs, easing: "easeOutQuad" },
-        x: { duration: 0 },
+        x: { duration: animMs, easing: "linear" },
       },
       // 关闭 Chart.js 默认的节流,交给外层 RAF 循环按目标帧率驱动
       animationLoop: undefined,
@@ -90,7 +116,7 @@ const Charts = (() => {
             { label: "Z", data: [], borderColor: colors.z, backgroundColor: colors.z, borderWidth: 2, pointRadius: 0, pointHitRadius: 8, ...SMOOTH },
           ],
         },
-        options: baseOpts("m/s²"),
+        options: fixYRange(useTimeAxis(baseOpts("m/s²")), -15, 15),
       });
     }
     if (c2) {
@@ -102,7 +128,7 @@ const Charts = (() => {
             { label: "合加速度", data: [], borderColor: colors.mag, backgroundColor: "rgba(139,92,246,0.12)", borderWidth: 2.2, pointRadius: 0, pointHitRadius: 8, fill: true, ...SMOOTH },
           ],
         },
-        options: baseOpts("m/s²"),
+        options: fixYRange(useTimeAxis(baseOpts("m/s²")), 0, 30),
       });
     }
     const c3 = document.getElementById("chartHistory");
@@ -138,7 +164,7 @@ const Charts = (() => {
 
   /** 清空实时图表 */
   function clear() {
-    buf.labels.length = 0;
+    buf.ts.length = 0;
     buf.x.length = 0; buf.y.length = 0; buf.z.length = 0; buf.mag.length = 0;
     markDirty();
   }
@@ -179,16 +205,25 @@ const Charts = (() => {
 
   /** 真正的重绘(实时图 + 历史图统一在 RAF 循环里刷新,历史图单独按 historyFps 节流) */
   function drawNow(ts) {
+    // 把 (时间戳, 值) 组装成 Chart.js 的 {x, y} 点:线性时间轴下,
+    // 老点的 x 坐标固定不变,窗口右移只是坐标轴平移,曲线不会再整体跳格。
+    const ptsOf = (arr) => {
+      const n = buf.ts.length;
+      const out = new Array(n);
+      for (let i = 0; i < n; i++) out[i] = { x: buf.ts[i], y: arr[i] };
+      return out;
+    };
+
     if (chartXYZ) {
-      chartXYZ.data.labels = buf.labels;
-      chartXYZ.data.datasets[0].data = buf.x;
-      chartXYZ.data.datasets[1].data = buf.y;
-      chartXYZ.data.datasets[2].data = buf.z;
+      chartXYZ.data.labels = [];
+      chartXYZ.data.datasets[0].data = ptsOf(buf.x);
+      chartXYZ.data.datasets[1].data = ptsOf(buf.y);
+      chartXYZ.data.datasets[2].data = ptsOf(buf.z);
       chartXYZ.update();
     }
     if (chartMag) {
-      chartMag.data.labels = buf.labels;
-      chartMag.data.datasets[0].data = buf.mag;
+      chartMag.data.labels = [];
+      chartMag.data.datasets[0].data = ptsOf(buf.mag);
       chartMag.update();
     }
     // 历史图点数多,单独按 historyFps 节流,避免每次实时重绘都拖着历史图一起算
@@ -210,16 +245,17 @@ const Charts = (() => {
     const z = Utils.toNum(d.acc_z);
     const mag = magnitude(x, y, z);
 
-    buf.labels.push(fmtTime(record.received_at_ms));
+    // x 坐标用接收时间戳(真实时间轴),不用格式化后的字符串标签
+    buf.ts.push(record.received_at_ms);
     buf.x.push(x);
     buf.y.push(y);
     buf.z.push(z);
     buf.mag.push(mag);
 
     const max = CONFIG.chart.maxPoints;
-    if (buf.labels.length > max) {
-      const over = buf.labels.length - max;
-      buf.labels.splice(0, over);
+    if (buf.ts.length > max) {
+      const over = buf.ts.length - max;
+      buf.ts.splice(0, over);
       buf.x.splice(0, over);
       buf.y.splice(0, over);
       buf.z.splice(0, over);
@@ -233,26 +269,27 @@ const Charts = (() => {
   }
 
   /**
-   * Y 轴量程稳定化(历史图专用)。
+   * Y 轴量程稳定化(实时图与历史图通用)。
    * autoscale 下,每次刷新只要数据范围微变(一个离群点滑出窗口),
    * 量程就跟着变,整条线看着上下跳。这里把范围量化到固定步长的网格,
    * 只有"跨格"才调整量程 —— 量程稳定,曲线只反映数据本身的变化。
    */
-  function applyStableYRange(pts) {
+  function stableYRange(chart, values) {
+    if (!chart) return;
     let lo = Infinity, hi = -Infinity;
-    for (const p of pts) {
-      for (const v of [p.x, p.y, p.z]) {
-        if (v === null || v === undefined) continue;
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-      }
+    for (const v of values) {
+      if (v === null || v === undefined) continue;
+      const n = Number(v);
+      if (!isFinite(n)) continue;
+      if (n < lo) lo = n;
+      if (n > hi) hi = n;
     }
     if (!isFinite(lo) || !isFinite(hi)) return;
     const STEP = 5;   // m/s² 网格
     let qMin = Math.floor(lo / STEP) * STEP;
     let qMax = Math.ceil(hi / STEP) * STEP;
     if (qMax - qMin < STEP) { qMin -= STEP; qMax += STEP; }   // 防呆:量程不能为零
-    const sc = chartHistory.options.scales.y;
+    const sc = chart.options.scales.y;
     if (sc.min !== qMin || sc.max !== qMax) {
       sc.min = qMin;
       sc.max = qMax;
@@ -312,7 +349,9 @@ const Charts = (() => {
     });
     // Y 轴量程稳定化:把数据范围量化到固定步长的网格,只有"跨格"时才改量程。
     // 否则每次刷新只要有一个离群点,autoscale 微调量程,整条线就看着上下跳。
-    applyStableYRange(pts);
+    const yVals = [];
+    for (const p of pts) { yVals.push(p.x, p.y, p.z); }
+    stableYRange(chartHistory, yVals);
 
     const defs = [
       ["x", "X", colors.x],

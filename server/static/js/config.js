@@ -65,9 +65,10 @@ const CONFIG = {
     maxPoints: 300,
     yPadding: 0.15,         // Y 轴上下留白比例
 
-    // 渲染帧率:用 requestAnimationFrame 驱动,按此帧率节流重绘
-    // 144fps ≈ 6.94ms/帧。显示器不支持高刷时浏览器会自动降到实际刷新率。
-    fps: 144,
+    // 渲染帧率:用 requestAnimationFrame 驱动,按此帧率节流重绘。
+    // 数据本身只有 5Hz,没必要 144fps 反复 update()(在窄容器/预览面板里
+    // 会因频繁重排表现为整页抖动);60fps 足够平滑。
+    fps: 60,
 
     // 曲线动画时长(ms):略小于数据到达间隔(200ms),
     // 避免上一段动画还没走完就来新点导致跳变或堆积
@@ -75,7 +76,7 @@ const CONFIG = {
 
     // 历史图数据量大,单独限制点数与帧率,避免卡顿
     historyMaxPoints: 800,
-    historyFps: 120,
+    historyFps: 60,
 
     // 历史图的刷新间隔(ms)。
     // 实时曲线跟数据走(200ms);历史是"分析视图",1s 更新一次足够,

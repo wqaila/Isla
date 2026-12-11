@@ -22,6 +22,7 @@
 
 body {
   margin: 0;
+  overflow-x: hidden;   /* 防止窄容器(预览面板)下横向滚动条反复出现导致整页抖动 */
   font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -124,6 +125,9 @@ main {
   grid-template-columns: 1fr 1fr;
   gap: 14px;
 }
+/* grid 子项默认 min-width:auto,canvas 撑宽后会把容器越撑越大再回弹,
+   在窄面板里表现为"整页抖动";min-width:0 让它老老实实跟随列宽 */
+.grid-2 > *, main > * { min-width: 0; }
 .grid-metrics {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
