@@ -205,19 +205,30 @@ bool qma_init() {
   return true;
 }
 
-// 读一次三轴原始值(LSB)
-static void qma_read_raw(int16_t &x, int16_t &y, int16_t &z) {
+// 读一次三轴原始值(LSB)。返回 false = I2C 读失败。
+//
+// ⚠️ 重大修正(2026-12-11 真机抓拍后 IMU 归零 bug):
+// 旧版这里**忽略** i2c_read_regs 的返回值 —— I2C 被摄像头 SCCB 占用后
+// requestFrom 拿不到数据,raw 全 0,却被当成"读到 0g"上报 status=ok,
+// 是典型的静默错误(表面稳定、实际全错)。现在把返回值传上去。
+static bool qma_read_raw(int16_t &x, int16_t &y, int16_t &z) {
   uint8_t raw[6] = {0};
-  i2c_read_regs(REG_X_LSB, raw, 6);
+  if (!i2c_read_regs(REG_X_LSB, raw, 6)) return false;
   x = compose14(raw[0], raw[1]);
   y = compose14(raw[2], raw[3]);
   z = compose14(raw[4], raw[5]);
+  // 三轴全 0 是物理上几乎不可能的状态(重力至少 1g)。
+  // 真机实测:摄像头初始化后 I2C 仍能 requestFrom 到 6 字节,
+  // 但内容全是 0 —— 这种情况必须识别为失败,不能当 0g 上报。
+  if (x == 0 && y == 0 && z == 0) return false;
+  return true;
 }
 
 // 读一次三轴,输出单位 g(使用校准后的灵敏度)
+// 返回 false 时不更新输出参数;调用方据此把 status 标为 sensor_fail。
 bool qma_read(float &ax_g, float &ay_g, float &az_g) {
   int16_t x, y, z;
-  qma_read_raw(x, y, z);
+  if (!qma_read_raw(x, y, z)) return false;
   ax_g = (float)x / g_lsb_per_g;
   ay_g = (float)y / g_lsb_per_g;
   az_g = (float)z / g_lsb_per_g;
@@ -523,6 +534,30 @@ static bool upload_image(const char *req_id, camera_fb_t *fb, long long captured
   return code == 200;
 }
 
+// 抓拍后把 GPIO4/5 从摄像头 SCCB 还给 QMA7981 的 Wire(I2C)。
+//
+// ⚠️ 2026-12-11 真机 bug 修复:OV2640 的 SCCB(SDA=GPIO4/SCL=GPIO5)与
+// QMA7981 的 I2C **共用同一对引脚**。旧版摄像头初始化后一直不释放,
+// 抓拍一次后 IMU 读数就从 1g 一路衰到 0(且 status=ok 静默错误)。
+// esp_camera_deinit() 内部会 SCCB_Deinit() 释放 I2C 端口;
+// 之后重新 Wire.end()/Wire.begin() 把引脚交回加速度计,并重新自检 + 校准。
+static void camera_release_i2c() {
+#if USE_QMA7981
+  esp_camera_deinit();
+  camera_ready = false;
+  // 把 I2C 外设重新绑定到 QMA7981(内部上拉,S3-EYE 无外部上拉)
+  Wire.end();
+  pinMode(I2C_SDA, INPUT_PULLUP);
+  pinMode(I2C_SCL, INPUT_PULLUP);
+  Wire.begin(I2C_SDA, I2C_SCL);
+  Wire.setClock(400000);
+  delay(20);
+  sensor_ok = qma_init();            // 重新自检 CHIP_ID + 退 standby
+  if (sensor_ok) qma_calibrate();    // 重力校准(引脚被抢过后灵敏度可能需重测)
+  Serial.printf("[CAM] I2C handed back to QMA (sensor_ok=%d)\n", sensor_ok ? 1 : 0);
+#endif
+}
+
 static void capture_and_upload(const char *req_id) {
   send_ack(req_id, "received", "capturing");
   if (!camera_init_once()) {
@@ -533,11 +568,30 @@ static void capture_and_upload(const char *req_id) {
   camera_fb_t *fb = esp_camera_fb_get();
   if (!fb) {
     Serial.println("[CAM] fb_get failed");
+    camera_release_i2c();             // 失败也要释放 I2C,不能把总线留在摄像头手里
     send_ack(req_id, "failed", "camera capture failed");
     return;
   }
-  bool ok = upload_image(req_id, fb, captured);
+  // 先把帧内容拷出来,尽快归还 frame buffer 并释放摄像头/I2C,
+  // 再做慢速 HTTP 上传 —— 最大限度缩短 SCCB 占用 GPIO4/5 的时间。
+  size_t img_len = fb->len;
+  int img_w = (int)fb->width, img_h = (int)fb->height;
+  uint8_t *img_buf = (uint8_t *)malloc(img_len);
+  if (img_buf) memcpy(img_buf, fb->buf, img_len);
   esp_camera_fb_return(fb);
+  camera_release_i2c();               // ★ 关键:抓完立刻把 I2C 还给 QMA7981
+
+  bool ok = false;
+  if (img_buf) {
+    // 用一个临时的 camera_fb_t 结构喂给 upload_image(它只读 buf/len/width/height)
+    camera_fb_t tmp = {};
+    tmp.buf = img_buf; tmp.len = img_len;
+    tmp.width = img_w; tmp.height = img_h;
+    ok = upload_image(req_id, &tmp, captured);
+    free(img_buf);
+  } else {
+    Serial.println("[CAM] malloc frame buffer failed");
+  }
   if (ok) send_ack(req_id, "completed", "image uploaded");
   else    send_ack(req_id, "failed", "image upload failed");
 }

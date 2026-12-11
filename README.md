@@ -627,6 +627,7 @@ server/.venv/Scripts/python.exe scripts/verify_week10.py   # 自动项 30/30
 | **按一下 BOOT 产生多条事件** | 用 `if (key_low && 已过防抖时间)` 判断,**按住不放会反复触发** | 改成**下降沿触发**(`key_low && !key_last`) |
 | **板子连 WiFi 一直 `TIMEOUT, retry`**(2026-12-11 新板实测) | ① AP 本身异常:板子能 L2 关联但拿不到 IP,电脑无线也连不上(拿到 169.254 地址);② 也可能是 DHCP 池耗尽 | 用 `board/wifi_scan` 确认 SSID 可见性与 RSSI,用 `board/wifi_multi` 对比别的 AP;换正常 AP 即可(本例 432 异常、431 正常)。固件保留 `USE_STATIC_IP` 静态 IP 开关,可绕过无 DHCP 的 AP |
 | **静止模长 4.7g**(换了新板子,2026-12-11 实测) | 同型号**不同批次**的 QMA 灵敏度差异极大(旧板 414 LSB/g,新板约 4800 LSB/g);重力校准的"合理区间"原本限死在标称值 0.5~2 倍(512~2048),新板被判无效后退回标称值 | 校准区间放宽到 **128~8192 LSB/g**(运动检测仍由 RSD 3% 把关)。判定方法:串口看 `[QMA] 重力校准完成:1g = N LSB`,N 应接近该芯片真实灵敏度 |
+| **抓拍后加速度变 (0,0,0) 但 status=ok**(2026-12-11 实测) | ⚠️ **I2C 引脚冲突**:OV2640 的 SCCB(SDA=GPIO4/SCL=GPIO5)与 QMA7981 的 I2C **共用同一对引脚**;摄像头初始化后不释放,抓拍后 SCCB 长期占用总线 → IMU 读出全 0;且 `qma_read_raw()` 忽略 I2C 读失败返回值、全 0 仍报 `status=ok`(静默错误)。**判别方法**:硬复位后读数恢复 1g、再触发一次 snapshot 又归零 → 就是此问题 | 抓完帧立即 `esp_camera_deinit()` + `Wire.end()/begin()` 把 GPIO4/5 还给 QMA + 重新 `qma_init()/qma_calibrate()`;`qma_read_raw()` 改为返回 bool,读失败或三轴全 0(物理不可能)返回 false → `status=sensor_fail`。详见项目记录 §四.4 |
 | **时间戳算出几十亿毫秒的荒谬延迟** | ESP32 的 `long` 是**32 位**(最大 21 亿),而墙上时钟毫秒约 **1.79e12**,`(long)(server_time_ms - millis())` 直接溢出 | 偏移量与时间戳一律用 `long long` / `unsigned long long` |
 
 ### 6.2 通用排错
