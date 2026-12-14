@@ -11,7 +11,9 @@
 const fs = require("fs");
 
 const PUPPETEER = "C:/Users/user/.workbuddy/binaries/node/workspace/node_modules/puppeteer-core";
-const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const EDGE = process.env.BROWSER_BIN || (fs.existsSync("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe")
+  ? "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+  : "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe");
 const BASE = process.env.BASE_URL || "http://127.0.0.1:8000";
 
 let pass = 0, fail = 0;

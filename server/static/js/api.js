@@ -233,10 +233,40 @@ const Api = (() => {
     return request(u);
   }
 
+  // ---------- 第 11 周:上下文 ----------
+  function context(groupId) {
+    let u = `${CONFIG.api.context}?_=${nowMs()}`;
+    if (groupId) u += `&group_id=${encodeURIComponent(groupId)}`;
+    return request(u);
+  }
+  function contextExplain(groupId) {
+    let u = `${CONFIG.api.contextExplain}?_=${nowMs()}`;
+    if (groupId) u += `&group_id=${encodeURIComponent(groupId)}`;
+    return request(u);
+  }
+
+  // ---------- 第 12 周:偏好 ----------
+  function prefs(groupId) {
+    let u = `${CONFIG.api.prefs}?_=${nowMs()}`;
+    if (groupId) u += `&group_id=${encodeURIComponent(groupId)}`;
+    return request(u);
+  }
+  function prefsFeedback(body) { return postJson(CONFIG.api.prefsFeedback, body); }
+  function prefsReset(body) { return postJson(CONFIG.api.prefsReset, body || {}); }
+  function prefsHistory(groupId, limit = 20) {
+    let u = `${CONFIG.api.prefsHistory}?limit=${limit}&_=${nowMs()}`;
+    if (groupId) u += `&group_id=${encodeURIComponent(groupId)}`;
+    return request(u);
+  }
+  function prefsRollback(groupId, toVersion) {
+    return postJson(CONFIG.api.prefsRollback, { group_id: groupId, to_version: toVersion });
+  }
+
   return { request, postJson, latest, history, stats, health, groups, exportCsvUrl,
            createTask, getTask, tasks, events, ackEvent, cancelEvent, nlqQuery,
            voiceAsr, voiceCancel, voiceLog,
            images, imageUrl, imageAnalysis, imageFeedback,
            inquiryCurrent, inquiries, inquiryConfirm, inquiryIgnore, inquiryCreate, inquiryRuntime,
-           sources, sourceEvent, sourceHistory };
+           sources, sourceEvent, sourceHistory,
+           context, contextExplain, prefs, prefsFeedback, prefsReset, prefsHistory, prefsRollback };
 })();

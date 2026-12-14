@@ -70,3 +70,6 @@ server/images.jsonl
 # ----- 第 9/10 周:主动询问与多源状态(运行时数据) -----
 server/inquiries.jsonl
 server/sources.jsonl
+
+# ----- 第 11/12 周:上下文与偏好(运行时数据) -----
+server/preferences.jsonl

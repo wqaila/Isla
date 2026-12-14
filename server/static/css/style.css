@@ -780,3 +780,49 @@ footer { text-align: center; padding: 14px; color: var(--text-3); }
 .src-hist-item { border-bottom: 1px solid var(--border); padding: 6px 2px; font-size: 12px; }
 .src-hist-item:last-child { border-bottom: none; }
 .src-hist-item .muted { font-size: 11px; word-break: break-all; }
+
+/* ============================================================
+   证据上下文(第 11 周)
+   ============================================================ */
+.ctx-answer { font-size: 13.5px; font-weight: 500; margin-bottom: 4px; }
+.ctx-followup { font-size: 12.5px; color: var(--warn); margin-bottom: 10px; }
+.ctx-fact {
+  border-left: 3px solid var(--border); padding: 5px 9px; margin: 5px 0;
+  font-size: 12.5px; background: #f8fafc; border-radius: 0 6px 6px 0;
+}
+.ctx-fact .muted { font-size: 11px; }
+.ctx-conflict {
+  border-left: 3px solid var(--warn); background: #fffbeb;
+  padding: 6px 9px; margin: 5px 0; font-size: 12px; border-radius: 0 6px 6px 0;
+}
+.ctx-raw-list { max-height: 150px; overflow-y: auto; margin: 6px 0; }
+.ctx-raw-item {
+  border-bottom: 1px solid var(--border); padding: 6px 2px; font-size: 12px;
+}
+.ctx-raw-item:last-child { border-bottom: none; }
+.ctx-raw-item .muted { font-size: 11px; word-break: break-all; }
+.ctx-explain-box {
+  background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px;
+  padding: 9px 11px; font-size: 12.5px; margin: 8px 0; min-height: 36px;
+}
+.ctx-meta { font-size: 11px; }
+
+/* ============================================================
+   提醒偏好(第 12 周)
+   ============================================================ */
+.pref-current {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin: 6px 0;
+}
+.pref-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.pref-history { max-height: 160px; overflow-y: auto; }
+.pref-hist-item {
+  border-bottom: 1px solid var(--border); padding: 6px 2px; font-size: 12px;
+}
+.pref-hist-item:last-child { border-bottom: none; }
+.pref-hist-item .muted { font-size: 11px; }
+.pref-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+@media (max-width: 700px) { .pref-compare { grid-template-columns: 1fr; } }
+.pref-compare-col {
+  border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12.5px;
+}

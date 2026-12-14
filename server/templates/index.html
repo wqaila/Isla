@@ -353,6 +353,66 @@
       </div>
     </section>
 
+    <!-- ========== 证据上下文(第 11 周) ========== -->
+    <section class="card" id="contextCard">
+      <div class="card-head">
+        <h2>证据上下文 · 已知事实与追问</h2>
+        <div class="card-actions">
+          <button id="ctxExplainBtn" class="btn small" type="button">生成解释</button>
+          <button id="ctxRefreshBtn" class="btn small" type="button">刷新</button>
+        </div>
+      </div>
+      <div id="ctxDecision"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">三层数据对照:派生状态(规则 + 证据 + 时间窗)</div>
+      <div class="table-scroll">
+        <table class="stats" id="ctxDerivedTable">
+          <thead><tr><th>状态项</th><th>类型</th><th>状态</th><th>解释</th>
+                  <th>规则 / 证据</th><th>时间窗</th></tr></thead>
+          <tbody id="ctxDerived"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="voice-block-title">原始观测(三时刻完整保留)</div>
+      <div class="ctx-raw-list" id="ctxRaw"><div class="muted">加载中…</div></div>
+      <div class="ctx-explain-box" id="ctxExplainText">点「生成解释」得到一句可解释回复。</div>
+      <div class="ctx-meta muted" id="ctxMeta"></div>
+      <div class="hint">
+        <b>三层关系</b>:原始观测(带采集/观测/接收三时刻)→ 派生状态(有限规则 + 独立时间窗)
+        → 交互决策(已知事实 / 待确认信息)。<b>不要求设备端同时采样</b>,窗口外一律标陈旧。
+        <b>遮挡≠危险</b>、<b>陈旧坐标≠当前位置</b>、<b>模型推断≠传感器观测</b> ——
+        三类证据分栏呈现,冲突与缺失都如实记录,不臆造结论。
+      </div>
+    </section>
+
+    <!-- ========== 提醒偏好(第 12 周) ========== -->
+    <section class="card" id="prefCard">
+      <div class="card-head">
+        <h2>提醒偏好 · 纠错影响后续提醒</h2>
+        <div class="card-actions">
+          <button id="prefResetBtn" class="btn small" type="button">恢复默认</button>
+          <button id="prefRollbackBtn" class="btn small" type="button">回退到 v0</button>
+          <button id="prefRefreshBtn" class="btn small" type="button">刷新</button>
+        </div>
+      </div>
+      <div id="prefCurrent"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">显式反馈规则(有限规则,不是在线学习)</div>
+      <div class="pref-actions">
+        <button class="btn small" type="button" data-pref-action="confirm">✅ 确认</button>
+        <button class="btn small" type="button" data-pref-action="correct" data-pref-reason="vision">🔧 纠正(画面提醒关)</button>
+        <button class="btn small" type="button" data-pref-action="correct" data-pref-reason="no_fix">🔧 纠正(定位提醒关)</button>
+        <button class="btn small" type="button" data-pref-action="ignore">🚫 忽略</button>
+        <button class="btn small" type="button" data-pref-action="later">⏰ 稍后</button>
+      </div>
+      <div class="voice-block-title">前后对照</div>
+      <div class="pref-compare" id="prefCompare"></div>
+      <div class="voice-block-title">配置版本与反馈历史(可回退)</div>
+      <div class="pref-history" id="prefHistory"><div class="muted">加载中…</div></div>
+      <div class="hint">
+        用「确认 / 纠正 / 忽略 / 稍后 / 恢复默认」五条显式规则记住你的选择,每次变化都记版本、可回退。
+        <b>同一事件重放不重复触发提醒</b>;你关闭后不继续打扰;可查看并清除本轮偏好。
+        这里<b>不把保存反馈等同于在线训练或自动学习</b> —— 只是受控的规则调整,不改动原始证据。
+      </div>
+    </section>
+
     <!-- ========== 异常检测 ========== -->
     <section class="card">
       <div class="card-head"><h2>异常检测</h2></div>
@@ -436,6 +496,8 @@
   <script src="{{ url_for('static', filename='js/image.js') }}"></script>
   <script src="{{ url_for('static', filename='js/inquiry.js') }}"></script>
   <script src="{{ url_for('static', filename='js/sources.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/context_ui.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/preferences_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

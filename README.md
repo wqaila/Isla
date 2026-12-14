@@ -206,6 +206,30 @@ EV_IDLE ──按下 BOOT──> EV_LOCAL ──POST 成功──> EV_SENT ─�
 - 四种状态 `not_attempted/failed/ok/stale`;年龄按**观测时间**算(补传按原时间解释)。
 - 来源独立:运动/视觉/网络自动记录,position 无 GNSS 硬件明确标注,**不补造位置**。
 
+**第 11 周:多源证据上下文**
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/context?group_id=` | 三层上下文:raw(原始观测)/ derived(派生状态)/ decision(交互决策) |
+| `GET /api/context/explain?group_id=` | 一句可解释回复(已知 + 待确认 + 规则版本) |
+
+- 三层:原始观测(三时刻)→ 派生状态(有限规则 + 独立时间窗)→ 交互决策(已知/待确认)。
+- **遮挡≠危险、陈旧坐标≠当前位置、模型推断≠传感器观测**;冲突/缺失如实记录。
+
+**第 12 周:用户纠错影响提醒**
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/prefs?group_id=` | 当前偏好状态与配置版本 |
+| `POST /api/prefs/feedback` | 显式反馈(体:`{action, reason, note}`,action=confirm/correct/ignore/later/reset) |
+| `POST /api/prefs/reset` | 恢复默认 |
+| `GET /api/prefs/history?group_id=` | 版本与反馈记录 + 前后对照 |
+| `POST /api/prefs/rollback` | 回退到配置版本(体:`{to_version}`) |
+| `POST /api/prefs/dismiss` | 清除某事件的提醒记录(可撤回) |
+
+- 去重(event_key 幂等)+ 显式偏好 + 冷却;同一事件重放不重复提醒,可查看并清除偏好。
+- 显式规则 + 可撤回,**不是在线训练/自动学习**。
+
 ### 2.2 Web 平台功能
 
 升级为完整的 **IMU 实时监测与数据分析平台**:
@@ -605,6 +629,48 @@ server/.venv/Scripts/python.exe scripts/verify_week10.py   # 自动项 30/30
 > **诚实边界**:本板没有 GNSS 硬件,位置源明确标注"无硬件/未尝试",
 > **不假定全部硬件上线、无证据不补造位置**;补传数据按原观测时间解释,不当前状态。
 
+### 5.11 第 11 周:根据多源证据组织交互上下文
+
+完整验证报告见 `docs/week11-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week11.py   # 自动项 29/29
+```
+
+覆盖:三层数据(原始观测/派生状态/交互决策)、有限规则 + 独立时间窗、已知事实 + 待确认追问、
+遮挡≠危险、陈旧坐标≠当前位置、模型推断≠传感器观测、冲突/缺失记录、规则版本。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 三层对照 | 看"证据上下文"卡片的三层表 | 原始观测 / 派生状态 / 交互决策分列 |
+| 遮挡≠危险 | 造一条 occluded 画面观测 | 只说画面不可用,明说"不代表危险" |
+| 陈旧坐标 | 补传一条 10 分钟前位置 | 标陈旧、"不是当前位置"、按原观测时间 |
+| 生成解释 | 点「生成解释」 | 一句含规则版本的已知+待确认回复 |
+
+> **诚实边界**:定位融合算法、情感推断不进入基础任务;模型推断与传感器观测分栏;
+> 无法确认的状态保留"待确认",不臆造。
+
+### 5.12 第 12 周:让用户纠错影响后续提醒
+
+完整验证报告见 `docs/week12-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week12.py   # 自动项 28/28
+```
+
+覆盖:确认/纠正/忽略/稍后/恢复默认五种显式反馈、同一事件重放去重、冷却、可查看并清除偏好、
+配置版本回退、前后对照。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 去重 | 同一 request_id 上传两张不可用图 | 首次提醒,重放不重复 |
+| 纠正影响 | 点「纠正(画面提醒关)」再抓拍 | 不再触发该类提醒 |
+| 恢复默认 | 点「恢复默认」 | 提醒恢复,版本 +1 |
+| 版本回退 | 点「回退到 v0」 | 策略恢复默认,历史记 rolled_back |
+
+> **诚实边界**:这是显式规则 + 可撤回偏好,**不是在线训练/自动学习**;
+> 用户关闭后不继续打扰,配置变化可追溯、可回退。
+
 ---
 
 ## 6. 排错(嵌入式开发排错过程)
@@ -700,16 +766,19 @@ D:\kechengrenwu\123\
 │   ├── vision.py              # 第 8 周:视觉基线(画面可用性/遮挡,启发式,未校准)
 │   ├── inquiry.py             # 第 9 周:主动询问状态机(确认/忽略/冷却/迟到隔离)
 │   ├── sources.py             # 第 10 周:多源观测状态(三时刻/四状态/缺失源)
+│   ├── context.py             # 第 11 周:证据上下文(三层模型 + 有限规则 + 时间窗)
+│   ├── preferences.py         # 第 12 周:提醒偏好(显式规则 + 去重 + 版本回退)
 │   ├── requirements.txt
-│   ├── templates\index.html    # Web 页面(采集/事件/自然语言/语音/图像/询问/多源卡片)
+│   ├── templates\index.html    # Web 页面(采集/事件/语音/图像/询问/多源/上下文/偏好卡片)
 │   ├── static\
 │   │   ├── css\style.css      # 样式
-│   │   ├── js\                # config / utils / api / charts / voice / image / inquiry / sources / app
+│   │   ├── js\                # config/utils/api/charts/voice/image/inquiry/sources/context_ui/preferences_ui/app
 │   │   └── vendor\chart.umd.min.js  # Chart.js 本地化,不依赖 CDN
 │   ├── images\                # 第 7 周:按需抓拍的 JPEG(运行时生成)
 │   ├── images.jsonl           # 第 7/8 周图像元数据(request_id/双时刻/视觉判定/反馈)
 │   ├── inquiries.jsonl        # 第 9 周主动询问记录(运行时生成)
 │   ├── sources.jsonl          # 第 10 周多源观测事件(运行时生成)
+│   ├── preferences.jsonl      # 第 12 周提醒偏好与版本记录(运行时生成)
 │   ├── tasks.json             # 第 2 周任务持久化(运行时生成)
 │   ├── events.json            # 第 3 周事件持久化(运行时生成)
 │   └── data.json              # 运行时生成,落盘原始记录(**JSONL,每行一条**)
@@ -729,9 +798,12 @@ D:\kechengrenwu\123\
     ├── verify_week8.py        # 第 8 周自动验证(视觉判定/反馈闭环/诚实边界,22 项)
     ├── verify_week9.py        # 第 9 周自动验证(主动询问/确认忽略冷却/迟到隔离,29 项)
     ├── verify_week10.py       # 第 10 周自动验证(三时刻/四状态/补传/no_fix,30 项)
+    ├── verify_week11.py       # 第 11 周自动验证(三层上下文/遮挡≠危险/推断vs观测,29 项)
+    ├── verify_week12.py       # 第 12 周自动验证(去重/显式反馈/版本回退,28 项)
     ├── verify_image_ui.js     # 第 7/8 周图像卡片浏览器冒烟(9 项)
     ├── verify_week910_ui.js   # 第 9/10 周询问+多源卡片浏览器冒烟(18 项)
-    └── verify_ui.js           # Web UI 冒烟:puppeteer-core 驱动系统 Edge 真实点击(--shots 产出演示截图)
+    ├── verify_week1112_ui.js  # 第 11/12 周上下文+偏好卡片浏览器冒烟(14 项,BROWSER_BIN 可指定)
+    ├── verify_ui.js           # Web UI 冒烟:puppeteer-core 驱动浏览器真实点击(--shots 产出演示截图)
     └── push_to_github.bat     # 一键推送到 GitHub
 ```
 

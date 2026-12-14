@@ -978,6 +978,8 @@
     if (window.ImageView) ImageView.init();
     if (window.InquiryView) InquiryView.init();
     if (window.SourcesView) SourcesView.init();
+    if (window.ContextView) ContextView.init();
+    if (window.PreferencesView) PreferencesView.init();
 
     setSystemStatus("idle", "正在连接…");
     setBanner("info", "正在连接数据服务…");

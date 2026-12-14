@@ -39,6 +39,15 @@ const CONFIG = {
     sources: "/api/sources",          // GET 多源状态
     sourceEvent: "/api/source/event", // POST 观测/补传事件
     sourceHistory: "/api/source/history", // GET 原始观测历史
+    // 第 11 周:多源证据上下文
+    context: "/api/context",          // GET 三层上下文
+    contextExplain: "/api/context/explain", // GET 可解释回复
+    // 第 12 周:提醒偏好
+    prefs: "/api/prefs",              // GET 当前偏好
+    prefsFeedback: "/api/prefs/feedback", // POST 用户纠错/偏好
+    prefsReset: "/api/prefs/reset",   // POST 恢复默认
+    prefsHistory: "/api/prefs/history", // GET 配置版本与回退记录
+    prefsRollback: "/api/prefs/rollback", // POST 回退到配置版本
   },
 
   // ---------- 环境图像与视觉反馈(第 7/8 周) ----------
@@ -50,6 +59,11 @@ const CONFIG = {
   // ---------- 主动询问(第 9 周) ----------
   inquiry: {
     pollIntervalMs: 1500,    // 当前询问轮询间隔
+  },
+
+  // ---------- 上下文 / 偏好(第 11/12 周) ----------
+  context: {
+    pollIntervalMs: 4000,    // 上下文不是高频数据
   },
 
   // ---------- 远程采集任务 ----------

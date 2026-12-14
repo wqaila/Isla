@@ -28,6 +28,8 @@ import nlq      # 第 4 周:自然语言查询的意图解析(规则式,可离�
 import vision   # 第 8 周:视觉基线(画面可用性/遮挡识别,启发式)
 import inquiry  # 第 9 周:视觉事件触发主动询问(确认/忽略/冷却)
 import sources  # 第 10 周:多源观测状态(采集/观测/接收时间分离)
+import context  # 第 11 周:多源证据上下文(原始观测/派生状态/交互决策)
+import preferences  # 第 12 周:用户纠错影响后续提醒(显式偏好/去重/版本回退)
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_FILE = BASE_DIR / "data.json"
@@ -1852,15 +1854,28 @@ def receive_image(force_source: str | None = None):
 
     # 第 9 周:画面不可用 / 模型失败 → 主动询问"是否重拍"。
     # 迟到图、回放图、已纠错图由 inquiry 内部排除;不影响板端回执。
+    # 第 12 周:先过偏好/去重关 —— 用户关闭该类提醒、冷却中、同一事件重放
+    # 都不再触发新询问(尊重选择、不反复打扰)。
     inq = None
+    pref_decision = None
     try:
-        inq = inquiry.maybe_trigger(
-            group_id=group_id or _default_group_id(), device_id=device_id,
-            image_id=image_id, request_id=req_id or None,
-            label=vres.get("label"), rejected=bool(vres.get("rejected")),
-            vision_error=bool(vres.get("error")), source=source, late=late,
-            corrected=False,
-        )
+        unusable = bool(vres.get("error")) or bool(vres.get("rejected")) or \
+                   (vres.get("label") in inquiry.UNUSABLE_LABELS)
+        gid = group_id or _default_group_id()
+        if unusable and source != "replay" and not late:
+            event_key = f"vision-unusable:{gid}:{req_id or image_id}"
+            pref_decision = preferences.should_remind(
+                gid, event_key, reason="unusable_vision")
+        else:
+            pref_decision = {"remind": False, "reason": "not_unusable"}
+        if pref_decision.get("remind", False):
+            inq = inquiry.maybe_trigger(
+                group_id=gid, device_id=device_id,
+                image_id=image_id, request_id=req_id or None,
+                label=vres.get("label"), rejected=bool(vres.get("rejected")),
+                vision_error=bool(vres.get("error")), source=source, late=late,
+                corrected=False,
+            )
     except Exception as e:
         print(f"[inquiry] trigger hook failed: {e}")
 
@@ -1873,6 +1888,7 @@ def receive_image(force_source: str | None = None):
         "late": late,
         "task_status": task_status_at_upload,
         "inquiry": inq,   # 第 9 周:若触发了主动询问,一并回给前端
+        "pref_decision": pref_decision,  # 第 12 周:偏好/去重判定(为何提醒或不提醒)
         "note": "迟到图像已保存但不算本次采集成功" if late else
                 ("回放图像,不计入真实推理证据" if source == "replay" else ""),
     })
@@ -2161,6 +2177,97 @@ def get_source_history():
     return jsonify({"ok": True, "events": items, "count": len(items)})
 
 
+# ============================================================
+#  第 11 周:多源证据上下文 —— 三层数据 + 已知事实/待确认
+# ============================================================
+
+@app.get("/api/context")
+def get_context():
+    """三层上下文:raw(原始观测) / derived(派生状态) / decision(交互决策)。"""
+    group_id = request.args.get("group_id", "").strip()
+    return jsonify(context.build(group_id))
+
+
+@app.get("/api/context/explain")
+def explain_context():
+    """把上下文压成一句可解释回复(NLQ / 播报复用)。"""
+    group_id = request.args.get("group_id", "").strip()
+    return jsonify(context.explain(group_id))
+
+
+# ============================================================
+#  第 12 周:用户纠错影响后续提醒 —— 显式偏好 / 去重 / 版本回退
+# ============================================================
+
+@app.get("/api/prefs")
+def get_prefs():
+    """当前偏好状态(可查看),group_id 可选。"""
+    group_id = request.args.get("group_id", "").strip()
+    return jsonify(preferences.get(group_id))
+
+
+@app.post("/api/prefs/feedback")
+def post_prefs_feedback():
+    """用户反馈:确认/纠正/忽略/稍后/恢复默认。
+
+    body: {action, group_id, event_key, note, channel, reason}
+    """
+    body = request.get_json(silent=True) or {}
+    r = preferences.feedback(
+        group_id=str(body.get("group_id") or _default_group_id()),
+        action=str(body.get("action") or ""),
+        event_key=str(body.get("event_key") or ""),
+        note=str(body.get("note") or ""),
+        channel=str(body.get("channel") or "text"),
+        reason=str(body.get("reason") or ""),
+    )
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.post("/api/prefs/reset")
+def post_prefs_reset():
+    """恢复默认(等价于 feedback action=reset,单独入口便于撤回)。"""
+    body = request.get_json(silent=True) or {}
+    return jsonify(preferences.feedback(
+        group_id=str(body.get("group_id") or _default_group_id()),
+        action="reset", channel=str(body.get("channel") or "button"),
+        note=str(body.get("note") or "用户恢复默认")))
+
+
+@app.get("/api/prefs/history")
+def get_prefs_history():
+    """配置版本与用户反馈记录(前后对照)。"""
+    group_id = request.args.get("group_id", "").strip()
+    try:
+        limit = max(1, min(100, int(request.args.get("limit", 20))))
+    except ValueError:
+        limit = 20
+    items = preferences.history(group_id, limit)
+    return jsonify({"ok": True, "history": items, "count": len(items),
+                    "compare": preferences.compare(group_id)})
+
+
+@app.post("/api/prefs/rollback")
+def post_prefs_rollback():
+    """回退到某个配置版本。body: {group_id, to_version}"""
+    body = request.get_json(silent=True) or {}
+    try:
+        ver = int(body.get("to_version"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "to_version is required"}), 400
+    r = preferences.rollback(str(body.get("group_id") or _default_group_id()), ver)
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.post("/api/prefs/dismiss")
+def post_prefs_dismiss():
+    """清除某事件的提醒记录(可撤回)。body: {group_id, event_key}"""
+    body = request.get_json(silent=True) or {}
+    return jsonify(preferences.dismiss_event(
+        str(body.get("group_id") or _default_group_id()),
+        str(body.get("event_key") or "")))
+
+
 if __name__ == "__main__":
     _load_existing()
     _load_tasks()
@@ -2168,5 +2275,6 @@ if __name__ == "__main__":
     _load_images()
     inquiry.load()
     sources.load()
+    preferences.load()
     # 0.0.0.0 让板子能通过局域网 IP 访问
     app.run(host="0.0.0.0", port=8000, debug=False, threaded=True)
