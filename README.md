@@ -230,6 +230,29 @@ EV_IDLE ──按下 BOOT──> EV_LOCAL ──POST 成功──> EV_SENT ─�
 - 去重(event_key 幂等)+ 显式偏好 + 冷却;同一事件重放不重复提醒,可查看并清除偏好。
 - 显式规则 + 可撤回,**不是在线训练/自动学习**。
 
+**第 13 周:运行位置与能力路由**
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/runtime/map` | 三层运行位置(设备/近端边缘/服务器)+ 能力表 + 断网可用性 |
+| `GET /api/runtime/route?capability=&online=` | 能力路由(本地 / 不可用+本地兜底 / 未配置 / 远程) |
+| `GET\|POST /api/runtime/inference-record` | 推理接入记录(真实目标端 / 近端边缘 / 注入,注入不计验收) |
+
+- 视觉基线在服务端 Python(近端边缘验证),**目标设备推理验收待补**,不拿模拟输出替代。
+
+**第 14 周:离线队列与补传**
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/offline/queue` | 队列状态 + 五状态分布 + 双重状态提示 |
+| `POST /api/offline/enqueue` | 本地入队(体:`{kind, payload, original_at_ms, expires_ms, capacity}`) |
+| `POST /api/offline/flush` | 恢复后补传(只到 sent,received 需真实 ack) |
+| `POST /api/offline/ack` | 远端真实 ack 后置 received(体:`{msg_id}`) |
+| `POST /api/offline/fail` | 显式标记失败(体:`{msg_id, reason}`) |
+| `POST /api/offline/event` | 状态注入(offline/online/queue_full/packet_loss,标识 injected) |
+
+- 本地已保存 ≠ 远端已收;原始观测时间 vs 补传时间分列;队列满/丢失不静默隐藏。
+
 ### 2.2 Web 平台功能
 
 升级为完整的 **IMU 实时监测与数据分析平台**:
@@ -671,6 +694,47 @@ server/.venv/Scripts/python.exe scripts/verify_week12.py   # 自动项 28/28
 > **诚实边界**:这是显式规则 + 可撤回偏好,**不是在线训练/自动学习**;
 > 用户关闭后不继续打扰,配置变化可追溯、可回退。
 
+### 5.13 第 13 周:连接目标端推理与联网服务
+
+完整验证报告见 `docs/week13-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week13.py   # 自动项 30/30
+```
+
+覆盖:三层运行位置清单(设备/近端边缘/服务器)、能力表(11 项)、断网可用性路由、
+联网能力不可用时的本地兜底、推理接入记录诚实分类。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 断网本地推理 | 页面点「断开外网」 | 视觉基线/规则/询问仍本地可用 |
+| 联网兜底 | 断网下选 LLM 能力 | 提示不可用 + 切本地基础反馈,不重建独立平台 |
+| 运行位置 | 看三层清单 | 设备端不做推理,视觉基线在服务端 Python |
+
+> **诚实边界**:视觉基线是服务端 Python(近端边缘验证),**不是目标设备推理**;
+> **目标端真实推理验收待补**,不拿模拟输出替代;LLM/语音/VLM 不预设能在微控制器运行。
+
+### 5.14 第 14 周:断网明确告知,恢复正确补传
+
+完整验证报告见 `docs/week14-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week14.py   # 自动项 30/30
+```
+
+覆盖:五状态机(local_saved/pending/sent/received/failed + expired/dropped)、本地缓存不显示为远端已收、
+原始时间 vs 补传时间分列、队列满告警、控制命令有效期、状态注入标识。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 断网告知 | 注入断网 → 入队观测 | 显示"本地已保存、远端尚未接收" |
+| 正确补传 | 注入恢复 → 补传 | 状态到 sent;received 需真实 ack,不自动升级 |
+| 时间分列 | 看补传消息 | 原始观测/本地保存/补传/远端接收四列分开 |
+| 队列满 | 注入队列满 + 连续入队 | 丢弃有告警、不静默隐藏 |
+
+> **诚实边界**:本地缓存不显示为远端已收;缓存满/丢失不静默隐藏;恢复后旧数据不冒充实时;
+> 状态注入仅用于测试,**不宣称 WiFi/4G 链路切换通过**。
+
 ---
 
 ## 6. 排错(嵌入式开发排错过程)
@@ -768,6 +832,8 @@ D:\kechengrenwu\123\
 │   ├── sources.py             # 第 10 周:多源观测状态(三时刻/四状态/缺失源)
 │   ├── context.py             # 第 11 周:证据上下文(三层模型 + 有限规则 + 时间窗)
 │   ├── preferences.py         # 第 12 周:提醒偏好(显式规则 + 去重 + 版本回退)
+│   ├── runtime.py             # 第 13 周:运行位置清单 + 能力路由 + 推理接入记录
+│   ├── offline.py             # 第 14 周:离线队列 + 五状态机 + 原始/补传时间
 │   ├── requirements.txt
 │   ├── templates\index.html    # Web 页面(采集/事件/语音/图像/询问/多源/上下文/偏好卡片)
 │   ├── static\
@@ -779,6 +845,7 @@ D:\kechengrenwu\123\
 │   ├── inquiries.jsonl        # 第 9 周主动询问记录(运行时生成)
 │   ├── sources.jsonl          # 第 10 周多源观测事件(运行时生成)
 │   ├── preferences.jsonl      # 第 12 周提醒偏好与版本记录(运行时生成)
+│   ├── offline_queue.jsonl    # 第 14 周离线消息队列(运行时生成)
 │   ├── tasks.json             # 第 2 周任务持久化(运行时生成)
 │   ├── events.json            # 第 3 周事件持久化(运行时生成)
 │   └── data.json              # 运行时生成,落盘原始记录(**JSONL,每行一条**)
@@ -802,7 +869,10 @@ D:\kechengrenwu\123\
     ├── verify_week12.py       # 第 12 周自动验证(去重/显式反馈/版本回退,28 项)
     ├── verify_image_ui.js     # 第 7/8 周图像卡片浏览器冒烟(9 项)
     ├── verify_week910_ui.js   # 第 9/10 周询问+多源卡片浏览器冒烟(18 项)
+    ├── verify_week13.py       # 第 13 周自动验证(运行位置/断网路由/注入不冒充,30 项)
+    ├── verify_week14.py       # 第 14 周自动验证(五状态/双重状态/补传时间/队列满,30 项)
     ├── verify_week1112_ui.js  # 第 11/12 周上下文+偏好卡片浏览器冒烟(14 项,BROWSER_BIN 可指定)
+    ├── verify_week1314_ui.js  # 第 13/14 周运行位置+离线卡片浏览器冒烟(16 项)
     ├── verify_ui.js           # Web UI 冒烟:puppeteer-core 驱动浏览器真实点击(--shots 产出演示截图)
     └── push_to_github.bat     # 一键推送到 GitHub
 ```

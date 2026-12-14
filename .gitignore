@@ -73,3 +73,6 @@ server/sources.jsonl
 
 # ----- 第 11/12 周:上下文与偏好(运行时数据) -----
 server/preferences.jsonl
+
+# ----- 第 14 周:离线队列(运行时数据) -----
+server/offline_queue.jsonl

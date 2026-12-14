@@ -30,6 +30,8 @@ import inquiry  # 第 9 周:视觉事件触发主动询问(确认/忽略/冷却)
 import sources  # 第 10 周:多源观测状态(采集/观测/接收时间分离)
 import context  # 第 11 周:多源证据上下文(原始观测/派生状态/交互决策)
 import preferences  # 第 12 周:用户纠错影响后续提醒(显式偏好/去重/版本回退)
+import runtime as runtime_map  # 第 13 周:运行位置清单与能力路由
+import offline  # 第 14 周:离线队列与补传状态
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_FILE = BASE_DIR / "data.json"
@@ -2268,6 +2270,121 @@ def post_prefs_dismiss():
         str(body.get("event_key") or "")))
 
 
+# ============================================================
+#  第 13 周:运行位置清单 + 能力路由 + 推理接入记录
+# ============================================================
+
+@app.get("/api/runtime/map")
+def runtime_map_endpoint():
+    """三层运行位置清单(设备/近端边缘/服务器)+ 能力表 + 断网可用性。"""
+    return jsonify(runtime_map.capability_map())
+
+
+@app.get("/api/runtime/route")
+def runtime_route():
+    """能力路由:给定 capability 与 online 状态,决定本地或提示不可用。"""
+    cap = request.args.get("capability", "").strip()
+    online = request.args.get("online", "true").lower() not in ("false", "0", "no")
+    r = runtime_map.route(cap, online)
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.post("/api/runtime/inference-record")
+def runtime_inference_record():
+    """登记推理接入记录(注入需标识,不冒充目标端真实推理)。"""
+    body = request.get_json(silent=True) or {}
+    r = runtime_map.record_inference(
+        capability_id=str(body.get("capability_id") or "target_device_infer"),
+        evidence_kind=str(body.get("evidence_kind") or "injected"),
+        tier=str(body.get("tier") or "device"),
+        detail=str(body.get("detail") or ""),
+        target_device_verified=bool(body.get("target_device_verified")),
+    )
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.get("/api/runtime/inference-record")
+def runtime_inference_records():
+    """推理接入记录清单(真实目标端 vs 近端边缘 vs 注入)。"""
+    try:
+        limit = max(1, min(100, int(request.args.get("limit", 20))))
+    except ValueError:
+        limit = 20
+    include_injected = request.args.get("include_injected", "true").lower() not in ("false", "0", "no")
+    return jsonify(runtime_map.inference_records(include_injected, limit))
+
+
+# ============================================================
+#  第 14 周:离线队列 —— 本地已保存 ≠ 远端已收,恢复后正确补传
+# ============================================================
+
+@app.get("/api/offline/queue")
+def offline_queue_status():
+    """队列状态:在线/待发送/已接收/失败分布 + 双重状态提示。"""
+    try:
+        limit = max(1, min(100, int(request.args.get("limit", 50))))
+    except ValueError:
+        limit = 50
+    return jsonify(offline.queue_status(limit))
+
+
+@app.post("/api/offline/enqueue")
+def offline_enqueue():
+    """本地入队:body {kind, payload, original_at_ms, note, expires_ms, group_id}。"""
+    body = request.get_json(silent=True) or {}
+    # capacity 可覆盖(教学测试队列满场景用),但要夹在合理区间避免误用
+    try:
+        capacity = max(1, min(1000, int(body.get("capacity", offline.DEFAULT_CAPACITY))))
+    except (TypeError, ValueError):
+        capacity = offline.DEFAULT_CAPACITY
+    r = offline.enqueue(
+        kind=str(body.get("kind") or "observation"),
+        payload=body.get("payload") or {},
+        original_at_ms=body.get("original_at_ms"),
+        note=str(body.get("note") or ""),
+        expires_ms=body.get("expires_ms"),
+        group_id=str(body.get("group_id") or ""),
+        capacity=capacity,
+    )
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.post("/api/offline/flush")
+def offline_flush():
+    """恢复网络后受控补传:sent ≠ received,received 需真实 ack。"""
+    body = request.get_json(silent=True) or {}
+    try:
+        limit = max(1, min(100, int(body.get("limit", 100))))
+    except (TypeError, ValueError):
+        limit = 100
+    r = offline.flush(limit)
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.post("/api/offline/ack")
+def offline_ack():
+    """远端真实 ack 后才置 received。body: {msg_id}"""
+    body = request.get_json(silent=True) or {}
+    r = offline.ack_received(str(body.get("msg_id") or ""))
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.post("/api/offline/fail")
+def offline_fail():
+    """显式标记失败(不静默隐藏)。body: {msg_id, reason}"""
+    body = request.get_json(silent=True) or {}
+    r = offline.mark_failed(str(body.get("msg_id") or ""), str(body.get("reason") or ""))
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.post("/api/offline/event")
+def offline_event():
+    """状态注入(断网/恢复/队列满/丢包),明确标识非真实链路切换。"""
+    body = request.get_json(silent=True) or {}
+    return jsonify(offline.inject_event(str(body.get("event") or ""),
+                                        str(body.get("detail") or "")))
+
+
 if __name__ == "__main__":
     _load_existing()
     _load_tasks()
@@ -2276,5 +2393,6 @@ if __name__ == "__main__":
     inquiry.load()
     sources.load()
     preferences.load()
+    offline.load()
     # 0.0.0.0 让板子能通过局域网 IP 访问
     app.run(host="0.0.0.0", port=8000, debug=False, threaded=True)

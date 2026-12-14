@@ -48,6 +48,15 @@ const CONFIG = {
     prefsReset: "/api/prefs/reset",   // POST 恢复默认
     prefsHistory: "/api/prefs/history", // GET 配置版本与回退记录
     prefsRollback: "/api/prefs/rollback", // POST 回退到配置版本
+    // 第 13 周:运行位置与能力路由
+    runtimeMap: "/api/runtime/map",      // GET 三层运行位置 + 能力表
+    runtimeRoute: "/api/runtime/route",  // GET 能力路由
+    runtimeRecords: "/api/runtime/inference-record", // GET/POST 推理接入记录
+    // 第 14 周:离线队列与补传
+    offlineQueue: "/api/offline/queue",  // GET 队列状态
+    offlineEnqueue: "/api/offline/enqueue", // POST 入队
+    offlineFlush: "/api/offline/flush",  // POST 补传
+    offlineEvent: "/api/offline/event",  // POST 状态注入(断网/恢复/队列满)
   },
 
   // ---------- 环境图像与视觉反馈(第 7/8 周) ----------

@@ -413,6 +413,78 @@
       </div>
     </section>
 
+    <!-- ========== 运行位置与能力(第 13 周) ========== -->
+    <section class="card" id="runtimeCard">
+      <div class="card-head">
+        <h2>运行位置 · 本地与联网能力</h2>
+        <div class="card-actions">
+          <button id="rtRefreshBtn" class="btn small" type="button">刷新</button>
+        </div>
+      </div>
+      <div class="voice-block-title">三层任务分配(设备端 / 近端边缘 / 服务器)</div>
+      <div class="rt-tiers" id="rtTiers"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">能力表(运行位置 / 断网可用性)</div>
+      <div class="muted" id="rtSummary" style="margin-bottom:6px"></div>
+      <div class="table-scroll">
+        <table class="stats" id="rtCapsTable">
+          <thead><tr><th>能力</th><th>运行层</th><th>网络</th><th>状态</th><th>说明</th></tr></thead>
+          <tbody id="rtCaps"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="voice-block-title">断网路由演示</div>
+      <div class="rt-actions">
+        <button id="rtOnlineBtn" class="btn small primary" type="button">联网</button>
+        <button id="rtOfflineBtn" class="btn small" type="button">断开外网</button>
+      </div>
+      <div class="rt-routes" id="rtRoutes"></div>
+      <div class="voice-block-title">推理接入记录(真实 / 近端边缘 / 注入)</div>
+      <div class="rt-actions">
+        <button id="rtInjectBtn" class="btn small" type="button">登记一条注入记录</button>
+      </div>
+      <div class="rt-records" id="rtRecords"><div class="muted">加载中…</div></div>
+      <div class="muted" id="rtRecordsNote" style="font-size:12px;margin-top:6px"></div>
+      <div class="rt-honest" id="rtHonest"></div>
+      <div class="hint">
+        视觉基线跑在<b>服务端 Python</b>(近端边缘验证),不是目标设备推理;
+        <b>目标端真实推理验收待补</b>,不拿模拟输出替代端侧验收。
+        大模型/语音/VLM <b>不预设</b>都能在微控制器运行;断网时本地基础反馈仍可用,
+        联网增强不可用并给出提示 —— 不重建独立平台。
+      </div>
+    </section>
+
+    <!-- ========== 离线/恢复状态(第 14 周) ========== -->
+    <section class="card" id="offlineCard">
+      <div class="card-head">
+        <h2>离线 / 恢复状态 · 本地已保存 ≠ 远端已收</h2>
+        <div class="card-actions">
+          <button id="offRefreshBtn" class="btn small" type="button">刷新</button>
+        </div>
+      </div>
+      <div class="off-status">
+        <span id="offNetBadge"></span>
+        <span id="offCounts"></span>
+      </div>
+      <div class="voice-block-title">测试操作(状态注入,标识清楚,不宣称真实链路切换)</div>
+      <div class="rt-actions">
+        <button id="offEnqueueBtn" class="btn small" type="button">入队一条观测</button>
+        <button class="btn small" type="button" data-off-event="offline">注入断网</button>
+        <button class="btn small" type="button" data-off-event="online">注入恢复</button>
+        <button class="btn small" type="button" data-off-event="queue_full">注入队列满</button>
+        <button id="offFlushBtn" class="btn small primary" type="button">恢复后补传</button>
+      </div>
+      <div class="voice-block-title">消息队列(四状态 + 原始时间 / 补传时间分列)</div>
+      <div class="off-queue" id="offQueue"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">注入事件记录</div>
+      <div id="offInjected"><div class="muted">加载中…</div></div>
+      <div class="off-warn" id="offHonest"></div>
+      <div class="hint">
+        断网时操作<b>已在本地保存</b>,但<b>远端尚未接收</b> —— 两种状态分开显示,不混为一谈。
+        恢复后补传只到"已发出"(sent),<b>远端已收需真实 ack</b>;补传消息的原始时间与补传时间分列,
+        <b>旧数据不冒充实时</b>。队列满或数据丢失会明确告警,不静默隐藏;控制命令有有效期,
+        过期不补传。注入事件仅用于测试,不宣称真实 WiFi/4G 切换通过。
+      </div>
+    </section>
+
     <!-- ========== 异常检测 ========== -->
     <section class="card">
       <div class="card-head"><h2>异常检测</h2></div>
@@ -498,6 +570,8 @@
   <script src="{{ url_for('static', filename='js/sources.js') }}"></script>
   <script src="{{ url_for('static', filename='js/context_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/preferences_ui.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/runtime_ui.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/offline_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

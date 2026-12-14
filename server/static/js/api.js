@@ -262,11 +262,31 @@ const Api = (() => {
     return postJson(CONFIG.api.prefsRollback, { group_id: groupId, to_version: toVersion });
   }
 
+  // ---------- 第 13 周:运行位置与能力 ----------
+  function runtimeMap() { return request(`${CONFIG.api.runtimeMap}?_=${nowMs()}`); }
+  function runtimeRoute(capability, online) {
+    return request(`${CONFIG.api.runtimeRoute}?capability=${encodeURIComponent(capability)}&online=${online}&_=${nowMs()}`);
+  }
+  function runtimeRecords(includeInjected = true) {
+    return request(`${CONFIG.api.runtimeRecords}?include_injected=${includeInjected}&_=${nowMs()}`);
+  }
+  function runtimeInferenceRecord(body) { return postJson(CONFIG.api.runtimeRecords, body); }
+
+  // ---------- 第 14 周:离线队列 ----------
+  function offlineQueue() { return request(`${CONFIG.api.offlineQueue}?_=${nowMs()}`); }
+  function offlineEnqueue(body) { return postJson(CONFIG.api.offlineEnqueue, body); }
+  function offlineFlush(body) { return postJson(CONFIG.api.offlineFlush, body || {}); }
+  function offlineEvent(event, detail) {
+    return postJson(CONFIG.api.offlineEvent, { event, detail: detail || "" });
+  }
+
   return { request, postJson, latest, history, stats, health, groups, exportCsvUrl,
            createTask, getTask, tasks, events, ackEvent, cancelEvent, nlqQuery,
            voiceAsr, voiceCancel, voiceLog,
            images, imageUrl, imageAnalysis, imageFeedback,
            inquiryCurrent, inquiries, inquiryConfirm, inquiryIgnore, inquiryCreate, inquiryRuntime,
            sources, sourceEvent, sourceHistory,
-           context, contextExplain, prefs, prefsFeedback, prefsReset, prefsHistory, prefsRollback };
+           context, contextExplain, prefs, prefsFeedback, prefsReset, prefsHistory, prefsRollback,
+           runtimeMap, runtimeRoute, runtimeRecords, runtimeInferenceRecord,
+           offlineQueue, offlineEnqueue, offlineFlush, offlineEvent };
 })();
