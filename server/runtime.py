@@ -175,6 +175,9 @@ def record_inference(*, capability_id: str = "target_device_infer",
       - `edge_baseline`: 近端边缘基线(服务端 Python)
       - `injected`: 界面/路由测试注入,**不计入真实推理验收**
     """
+    if evidence_kind not in ("real_target_device", "edge_baseline", "injected"):
+        return {"ok": False,
+                "error": f"invalid evidence_kind: {evidence_kind}(只接受 real_target_device/edge_baseline/injected)"}
     if evidence_kind == "real_target_device" and not target_device_verified:
         # 不拿未验证的注入冒充目标端真实推理
         return {"ok": False,

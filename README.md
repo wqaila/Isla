@@ -998,6 +998,7 @@ D:\kechengrenwu\123\
     ├── verify_week18.py       # 第 18 周自动验证(证据门控/视频模拟不认定/未完成,16 项)
     ├── verify_week1314_ui.js  # 第 13/14 周运行位置+离线卡片浏览器冒烟(16 项)
     ├── verify_week1518_ui.js  # 第 15-18 周联调+体验+迁移+验收卡片浏览器冒烟(18 项)
+    ├── verify_robustness.py   # 全局健壮性回归(畸形 body 不 500/关键校验/前端静态一致性,16 项)
     ├── verify_ui.js           # Web UI 冒烟:puppeteer-core 驱动浏览器真实点击(--shots 产出演示截图)
     └── push_to_github.bat     # 一键推送到 GitHub
 ```

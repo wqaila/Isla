@@ -203,7 +203,7 @@
     }
     // 6) 状态非 ok
     if (rec.status && rec.status !== "ok" && rec.status !== "simulated") {
-      list.push({ level: "error", text: `设备上报状态异常:${rec.status}` });
+      list.push({ level: "error", text: `设备上报状态异常:${esc(rec.status)}` });
     }
     // 7) 重力自检:静止时合加速度必须 ≈1g —— 这条专门抓"静默的系统性错误"
     //    (校准被晃动污染 → 0.23g;某轴受冲击卡住 → 4.7g)。曲线平滑、看不出毛病,
@@ -345,7 +345,7 @@
     const st = rec.status;
     const cls = st === "ok" ? "ok" : (st === "simulated" ? "demo" : "fail");
     const el = $("srcStatus");
-    if (el) el.innerHTML = `<span class="badge ${cls}">${st || "--"}</span>`;
+    if (el) el.innerHTML = `<span class="badge ${cls}">${esc(st || "--")}</span>`;
 
     set("srcCount", state.serverCount);
   }

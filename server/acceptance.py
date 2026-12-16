@@ -149,8 +149,6 @@ def run_task(*, task_id: str, evidence_type: str, passed: bool,
 def report() -> dict:
     with _lock:
         runs = list(_state["runs"])
-        gaps = list(_state["gaps"])
-        faults = list(_state["external_faults"])
     # 每个任务最新一次运行
     latest = {}
     for r in runs:
@@ -166,23 +164,48 @@ def report() -> dict:
             "evidence": r["evidence_name"] if r else None,
             "result_matches_report": bool(r and r["result_matches_report"]) if r else None,
         })
+    # 当前未完成能力/外部故障:按每个任务最新一次运行计算(历史保留在 runs 里),
+    # 避免反复运行后同一未完成项在清单里重复堆积。
+    cur_gaps, cur_faults = _current_from_latest(latest)
     return {
         "ok": True,
         "task_status": task_status,
         "runs": runs,
-        "gaps": gaps,
-        "external_faults": faults,
+        "gaps": cur_gaps,
+        "external_faults": cur_faults,
         "all_passed": all(x["counts_as_capability"] for x in task_status),
-        "uncompleted": [g["task_name"] + ":" + g["reason"] for g in gaps],
+        "uncompleted": [g["task_name"] + ":" + g["reason"] for g in cur_gaps],
         "note": "运行结果须与报告一致;未完成能力已明确列出;视频/模拟不认定能力达成",
     }
 
 
+def _current_from_latest(latest: dict):
+    """按每任务最新运行推导当前未完成能力与外部故障(不重复堆积)。"""
+    cur_gaps, cur_faults = [], []
+    for tid, t in TASKS.items():
+        r = latest.get(tid)
+        if not r:
+            continue
+        if not r["counts_as_capability"]:
+            ev = EVIDENCE.get(r["evidence_type"], {"counts": False, "name": r.get("evidence_name", "")})
+            reason = ("证据类型为 %s,不认定能力达成" % ev["name"] if not ev["counts"]
+                      else "任务未通过")
+            cur_gaps.append({"task_id": tid, "task_name": t["name"], "reason": reason,
+                             "run_id": r["run_id"], "at_ms": r["at_ms"]})
+        if r.get("external_fault"):
+            cur_faults.append({"task_id": tid, "run_id": r["run_id"],
+                               "note": "外部故障,需同版本参考环境复现并补验", "at_ms": r["at_ms"]})
+    return cur_gaps, cur_faults
+
+
 def gaps() -> dict:
     with _lock:
-        gaps = list(_state["gaps"])
-        faults = list(_state["external_faults"])
-    return {"ok": True, "uncompleted": gaps, "external_faults": faults,
+        runs = list(_state["runs"])
+    latest = {}
+    for r in runs:
+        latest[r["task_id"]] = r
+    cur_gaps, cur_faults = _current_from_latest(latest)
+    return {"ok": True, "uncompleted": cur_gaps, "external_faults": cur_faults,
             "note": "未完成能力明确列出;外部故障保留个人能力与外部条件的区分"}
 
 

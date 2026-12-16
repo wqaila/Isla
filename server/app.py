@@ -52,6 +52,13 @@ MAX_IMAGE_BYTES = 2 * 1024 * 1024        # 单张上限 2MB,异常大的直接�
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
 
+def _body() -> dict:
+    """安全读取 JSON body:非对象(数组/字符串/数字)一律当空对象,避免 500。"""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+
 _lock = Lock()
 _records: deque[dict] = deque(maxlen=MAX_RECORDS)
 
@@ -251,6 +258,8 @@ def receive_data():
         data = request.get_json(force=True, silent=False)
     except Exception as e:
         return jsonify({"ok": False, "error": f"invalid json: {e}"}), 400
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "error": "json body must be an object"}), 400
 
     # 标准化字段(没有就填空)
     record = {
@@ -929,7 +938,7 @@ def nlq_query():
       input_end_ms 用户"说完话"的客户端时间戳(用于测量 输入结束→首次反馈)
       delay_ms     演示用延迟注入(0~10000),复现"慢响应/迟到"(第 6 周)
     """
-    body = request.get_json(silent=True) or {}
+    body = _body()
     text = str(body.get("text") or "").strip()
     request_at_ms = int(time.time() * 1000)
     channel = str(body.get("channel") or "text").strip() or "text"
@@ -1232,10 +1241,7 @@ def create_task():
     """
     if not request.is_json:
         return jsonify({"ok": False, "error": "Content-Type must be application/json"}), 400
-    try:
-        body = request.get_json(force=True, silent=True) or {}
-    except Exception:
-        body = {}
+    body = _body()
 
     group_id = str(body.get("group_id", "")).strip()
     device_id = str(body.get("device_id", "")).strip()
@@ -1336,7 +1342,7 @@ def ack_task():
     """
     if not request.is_json:
         return jsonify({"ok": False, "error": "Content-Type must be application/json"}), 400
-    body = request.get_json(force=True, silent=True) or {}
+    body = _body()
     request_id = str(body.get("request_id", "")).strip()
     stage = str(body.get("stage", "received")).strip()
     note = str(body.get("note", "")).strip()
@@ -1475,7 +1481,7 @@ def receive_event():
     板端必须先在本地给出反馈(屏幕),再来上报。
     这里只登记"服务端确实收到了",不修改板端的本地状态。
     """
-    body = request.get_json(silent=True) or {}
+    body = _body()
     event_id = str(body.get("event_id") or "").strip()
     if not event_id:
         return jsonify({"ok": False, "error": "missing event_id"}), 400
@@ -1536,7 +1542,7 @@ def ack_event(event_id: str):
 
     入队一条 ack 命令,等板端轮询取走 —— 板端收到后才更新自己的屏幕。
     """
-    body = request.get_json(silent=True) or {}
+    body = _body()
     note = str(body.get("note") or "").strip()
     now = int(time.time() * 1000)
     with _event_lock:
@@ -1558,7 +1564,7 @@ def ack_event(event_id: str):
 @app.post("/api/event/<event_id>/cancel")
 def cancel_event(event_id: str):
     """远端取消某个事件(页面点"取消")。"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     note = str(body.get("note") or "").strip()
     now = int(time.time() * 1000)
     with _event_lock:
@@ -1704,7 +1710,7 @@ def voice_cancel():
     - 标记会话取消:还没创建的任务不再下发(取消后不会补触发);
     - 任务已创建且未终态 → 状态置 cancelled,板端迟到回执将被忽略。
     """
-    body = request.get_json(silent=True) or {}
+    body = _body()
     session_id = str(body.get("session_id") or "").strip()
     request_id = str(body.get("request_id") or "").strip()
 
@@ -1972,7 +1978,7 @@ def image_feedback(image_id: str):
     body: {"correct_label": "usable|occluded|...", "note": "..."}
     保留输入、结果、反馈三者对应,便于"比较高分误判与正常样例"。
     """
-    body = request.get_json(silent=True) or {}
+    body = _body()
     correct = str(body.get("correct_label") or "").strip()
     note = str(body.get("note") or "").strip()
     if not correct:
@@ -2049,7 +2055,7 @@ def list_inquiries():
 @app.post("/api/inquiry/<inquiry_id>/confirm")
 def confirm_inquiry(inquiry_id: str):
     """用户确认重拍。body 可选 {channel, note}。"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     r = inquiry.confirm(inquiry_id, str(body.get("channel") or "text"),
                         str(body.get("note") or ""))
     if not r.get("ok"):
@@ -2065,7 +2071,7 @@ def confirm_inquiry(inquiry_id: str):
 @app.post("/api/inquiry/<inquiry_id>/ignore")
 def ignore_inquiry(inquiry_id: str):
     """用户忽略(拒绝重拍)。进入冷却,不再反复打扰。"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     r = inquiry.ignore(inquiry_id, str(body.get("channel") or "text"),
                        str(body.get("note") or ""))
     if not r.get("ok"):
@@ -2084,7 +2090,7 @@ def create_inquiry():
 
     body: {group_id, device_id, scenario: unusable_vision|model_failed|capture_failed}
     """
-    body = request.get_json(silent=True) or {}
+    body = _body()
     gid = str(body.get("group_id") or _default_group_id())
     dev = str(body.get("device_id") or "") or _resolve_device_id(gid)
     scenario = str(body.get("scenario") or "unusable_vision")
@@ -2154,7 +2160,7 @@ def post_source_event():
     body: {source, status, group_id, device_id, collected_at_ms,
            observed_at_ms, raw, note, backfill, event_id}
     """
-    body = request.get_json(silent=True) or {}
+    body = _body()
     r = sources.record(
         source=str(body.get("source") or ""),
         group_id=str(body.get("group_id") or ""),
@@ -2218,7 +2224,7 @@ def post_prefs_feedback():
 
     body: {action, group_id, event_key, note, channel, reason}
     """
-    body = request.get_json(silent=True) or {}
+    body = _body()
     r = preferences.feedback(
         group_id=str(body.get("group_id") or _default_group_id()),
         action=str(body.get("action") or ""),
@@ -2233,7 +2239,7 @@ def post_prefs_feedback():
 @app.post("/api/prefs/reset")
 def post_prefs_reset():
     """恢复默认(等价于 feedback action=reset,单独入口便于撤回)。"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     return jsonify(preferences.feedback(
         group_id=str(body.get("group_id") or _default_group_id()),
         action="reset", channel=str(body.get("channel") or "button"),
@@ -2256,7 +2262,7 @@ def get_prefs_history():
 @app.post("/api/prefs/rollback")
 def post_prefs_rollback():
     """回退到某个配置版本。body: {group_id, to_version}"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     try:
         ver = int(body.get("to_version"))
     except (TypeError, ValueError):
@@ -2268,7 +2274,7 @@ def post_prefs_rollback():
 @app.post("/api/prefs/dismiss")
 def post_prefs_dismiss():
     """清除某事件的提醒记录(可撤回)。body: {group_id, event_key}"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     return jsonify(preferences.dismiss_event(
         str(body.get("group_id") or _default_group_id()),
         str(body.get("event_key") or "")))
@@ -2296,7 +2302,7 @@ def runtime_route():
 @app.post("/api/runtime/inference-record")
 def runtime_inference_record():
     """登记推理接入记录(注入需标识,不冒充目标端真实推理)。"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     r = runtime_map.record_inference(
         capability_id=str(body.get("capability_id") or "target_device_infer"),
         evidence_kind=str(body.get("evidence_kind") or "injected"),
@@ -2335,7 +2341,7 @@ def offline_queue_status():
 @app.post("/api/offline/enqueue")
 def offline_enqueue():
     """本地入队:body {kind, payload, original_at_ms, note, expires_ms, group_id}。"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     # capacity 可覆盖(教学测试队列满场景用),但要夹在合理区间避免误用
     try:
         capacity = max(1, min(1000, int(body.get("capacity", offline.DEFAULT_CAPACITY))))
@@ -2356,7 +2362,7 @@ def offline_enqueue():
 @app.post("/api/offline/flush")
 def offline_flush():
     """恢复网络后受控补传:sent ≠ received,received 需真实 ack。"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     try:
         limit = max(1, min(100, int(body.get("limit", 100))))
     except (TypeError, ValueError):
@@ -2368,7 +2374,7 @@ def offline_flush():
 @app.post("/api/offline/ack")
 def offline_ack():
     """远端真实 ack 后才置 received。body: {msg_id}"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     r = offline.ack_received(str(body.get("msg_id") or ""))
     return jsonify(r), (200 if r.get("ok") else 400)
 
@@ -2376,7 +2382,7 @@ def offline_ack():
 @app.post("/api/offline/fail")
 def offline_fail():
     """显式标记失败(不静默隐藏)。body: {msg_id, reason}"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     r = offline.mark_failed(str(body.get("msg_id") or ""), str(body.get("reason") or ""))
     return jsonify(r), (200 if r.get("ok") else 400)
 
@@ -2384,7 +2390,7 @@ def offline_fail():
 @app.post("/api/offline/event")
 def offline_event():
     """状态注入(断网/恢复/队列满/丢包),明确标识非真实链路切换。"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     return jsonify(offline.inject_event(str(body.get("event") or ""),
                                         str(body.get("detail") or "")))
 
@@ -2402,7 +2408,7 @@ def chaos_sequences():
 @app.post("/api/chaos/inject")
 def chaos_inject():
     """运行一个异常序列。body: {sequence}"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     seq = str(body.get("sequence") or "")
     r = chaos.run_sequence(seq)
     return jsonify(r), (200 if r.get("ok") else 400)
@@ -2411,7 +2417,7 @@ def chaos_inject():
 @app.post("/api/chaos/dedup-check")
 def chaos_dedup_check():
     """事件去重检查。body: {event_key, kind}"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     return jsonify(chaos.register_event(
         str(body.get("event_key") or ""), str(body.get("kind") or "observation")))
 
@@ -2419,7 +2425,7 @@ def chaos_dedup_check():
 @app.post("/api/chaos/task-final")
 def chaos_task_final():
     """任务终态裁决:取消/过期/迟到回执不复活不执行。"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     return jsonify(chaos.check_task_final(
         str(body.get("request_id") or ""),
         str(body.get("status") or "completed"),
@@ -2451,15 +2457,21 @@ def usertest_tasks():
 @app.post("/api/usertest/record")
 def usertest_record():
     """记录一次真实观察。body: {task_id, participant_type, outcome, note, round_no, ...}"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
+    try:
+        round_no = int(body.get("round_no") or 2)
+    except (TypeError, ValueError):
+        round_no = 2
+    dur = body.get("duration_ms")
+    duration_ms = int(dur) if isinstance(dur, (int, float)) and not isinstance(dur, bool) else None
     r = usertest.record(
         task_id=str(body.get("task_id") or ""),
         participant_type=str(body.get("participant_type") or ""),
         outcome=str(body.get("outcome") or ""),
         participant_id=str(body.get("participant_id") or ""),
         note=str(body.get("note") or ""),
-        round_no=int(body.get("round_no") or 2),
-        duration_ms=body.get("duration_ms"),
+        round_no=round_no,
+        duration_ms=duration_ms,
         age_group=str(body.get("age_group") or "adult"),
         injection=bool(body.get("injection")),
     )
@@ -2493,7 +2505,7 @@ def migration_modules():
 @app.post("/api/migration/plan")
 def migration_plan():
     """登记迁移方案。body: {module_id, target_project, change_desc, external_deps, pending_verify, hardware_available}"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     r = migration.add_plan(
         module_id=str(body.get("module_id") or ""),
         target_project=str(body.get("target_project") or ""),
@@ -2508,7 +2520,7 @@ def migration_plan():
 @app.post("/api/migration/compare")
 def migration_compare_add():
     """记录修改前后对照。body: {plan_id, before, after, evidence, regression}"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     r = migration.add_compare(
         plan_id=str(body.get("plan_id") or ""),
         before=str(body.get("before") or ""),
@@ -2522,10 +2534,11 @@ def migration_compare_add():
 @app.post("/api/migration/publish")
 def migration_publish():
     """加入发布索引。body: {plan_id, index_note}"""
-    body = request.get_json(silent=True) or {}
-    return jsonify(migration.publish(
+    body = _body()
+    r = migration.publish(
         plan_id=str(body.get("plan_id") or ""),
-        index_note=str(body.get("index_note") or "")))
+        index_note=str(body.get("index_note") or ""))
+    return jsonify(r), (200 if r.get("ok") else 400)
 
 
 @app.get("/api/migration/index")
@@ -2545,7 +2558,7 @@ def acceptance_scripts():
 @app.post("/api/acceptance/run")
 def acceptance_run():
     """记录一次现场核心任务。body: {task_id, evidence_type, passed, detail, ...}"""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     r = acceptance.run_task(
         task_id=str(body.get("task_id") or ""),
         evidence_type=str(body.get("evidence_type") or ""),

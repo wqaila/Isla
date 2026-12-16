@@ -115,6 +115,10 @@ def add_plan(*, module_id: str, target_project: str, change_desc: str,
     """登记一个迁移方案。硬件暂缺时明确标注待实物验证。"""
     if module_id not in MODULES:
         return {"ok": False, "error": f"unknown module: {module_id}"}
+    if not target_project.strip():
+        return {"ok": False, "error": "target_project 不能为空(要迁移到哪个项目)"}
+    if not change_desc.strip():
+        return {"ok": False, "error": "change_desc 不能为空(要改什么)"}
     now = int(time.time() * 1000)
     plan = {
         "plan_id": f"mig-{now}-{uuid.uuid4().hex[:6]}",
@@ -149,6 +153,11 @@ def add_plan(*, module_id: str, target_project: str, change_desc: str,
 def add_compare(*, plan_id: str, before: str, after: str,
                 evidence: str = "", regression: str = "") -> dict:
     """记录一项修改的前后对照 + 回归。"""
+    with _lock:
+        if not any(p.get("plan_id") == plan_id for p in _state["plans"]):
+            return {"ok": False, "error": f"unknown plan_id: {plan_id}"}
+    if not before.strip() or not after.strip():
+        return {"ok": False, "error": "before/after 不能为空(要记录改了什么)"}
     now = int(time.time() * 1000)
     cmp = {
         "compare_id": f"cmp-{now}-{uuid.uuid4().hex[:6]}",
@@ -168,6 +177,9 @@ def add_compare(*, plan_id: str, before: str, after: str,
 
 def publish(*, plan_id: str, index_note: str = "") -> dict:
     """登记到发布索引(发布候选)。"""
+    with _lock:
+        if not any(p.get("plan_id") == plan_id for p in _state["plans"]):
+            return {"ok": False, "error": f"unknown plan_id: {plan_id}"}
     now = int(time.time() * 1000)
     pub = {"publish_id": f"pub-{now}-{uuid.uuid4().hex[:6]}",
            "plan_id": plan_id, "index_note": index_note, "at_ms": now}

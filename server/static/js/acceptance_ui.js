@@ -40,10 +40,11 @@ const AcceptanceView = (() => {
   async function runTask(taskId) {
     const evidence = $("accEvidenceSel")?.value || "real_hardware";
     const passed = ($("accResultSel")?.value === "pass");
+    const matches = ($("accMatchSel")?.value !== "false");
     const r = await Api.acceptanceRun({
       task_id: taskId, evidence_type: evidence, passed,
-      detail: `现场记录:${taskId} 证据=${evidence} 结果=${passed ? '通过' : '未通过'}`,
-      result_matches_report: true,
+      detail: `现场记录:${taskId} 证据=${evidence} 结果=${passed ? '通过' : '未通过'} 一致=${matches ? '是' : '否'}`,
+      result_matches_report: matches,
     });
     toast(r.answer || (r.error || "已记录"));
     refresh();
