@@ -253,6 +253,44 @@ EV_IDLE ──按下 BOOT──> EV_LOCAL ──POST 成功──> EV_SENT ─�
 
 - 本地已保存 ≠ 远端已收;原始观测时间 vs 补传时间分列;队列满/丢失不静默隐藏。
 
+**第 15 周:异常序列联调**
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/chaos/sequence` | 五个确定性异常序列清单 |
+| `POST /api/chaos/inject` | 运行一个异常序列(体:`{sequence}`) |
+| `POST /api/chaos/dedup-check` | 事件去重检查(体:`{event_key}`) |
+| `POST /api/chaos/task-final` | 任务终态裁决(取消/过期/迟到不复活) |
+| `GET /api/chaos/report` | 回归报告 + 剩余问题清单 |
+
+**第 16 周:体验测试**
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/usertest/tasks` | 测试任务(与第9周对照) |
+| `POST /api/usertest/record` | 记录真实观察(体:`{task_id, participant_type, outcome, round_no}`) |
+| `GET /api/usertest/metrics?round_no=` | 指标(完成率/状态理解/误触发/恢复率) |
+| `GET /api/usertest/report` | 两轮对照 + 问题-证据-建议 + 原始记录 |
+
+**第 17 周:模块迁移**
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/migration/modules` | 可复用模块(输入/状态/输出/失败处理) |
+| `POST /api/migration/plan` | 登记迁移方案(体:`{module_id, target_project, change_desc, hardware_available}`) |
+| `POST /api/migration/compare` | 修改前后对照 + 回归 |
+| `POST /api/migration/publish` | 加入发布索引 |
+| `GET /api/migration/index` | 迁移索引 + 待补验清单 |
+
+**第 18 周:现场验收**
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/acceptance/scripts` | 核心任务 + 证据类型 |
+| `POST /api/acceptance/run` | 记录一次运行(体:`{task_id, evidence_type, passed, external_fault}`) |
+| `GET /api/acceptance/report` | 验收报告(结果-报告一致性) |
+| `GET /api/acceptance/gaps` | 未完成能力 + 外部故障 |
+
 ### 2.2 Web 平台功能
 
 升级为完整的 **IMU 实时监测与数据分析平台**:
@@ -735,6 +773,80 @@ server/.venv/Scripts/python.exe scripts/verify_week14.py   # 自动项 30/30
 > **诚实边界**:本地缓存不显示为远端已收;缓存满/丢失不静默隐藏;恢复后旧数据不冒充实时;
 > 状态注入仅用于测试,**不宣称 WiFi/4G 链路切换通过**。
 
+### 5.15 第 15 周:处理重复、迟到与过期任务
+
+完整验证报告见 `docs/week15-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week15.py   # 自动项 19/19
+```
+
+覆盖:事件去重、取消/过期任务不复活、迟到回执不改终态、五个确定性异常序列、故障定位到环节。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 重复到达 | 页面「系统联调」运行 duplicate 序列 | 去重,不重复提醒 |
+| 取消不复活 | 运行 late_ack 序列 | 只记 late_ack,不复活 |
+| 过期不执行 | 运行 expired_command 序列 | 判 expired,不执行 |
+| 故障定位 | 看失败环节 | 定位到去重/生命周期/有效期/迟到隔离 |
+
+> **诚实边界**:确定性异常序列注入(冻结版本回归),注入事件标 injected,**不冒充真实网络故障**。
+
+### 5.16 第 16 周:用任务与运行数据检验体验
+
+完整验证报告见 `docs/week16-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week16.py   # 自动项 18/18
+```
+
+覆盖:测试任务(与第9周对照)、观察记录、完成率/状态理解/误触发/恢复率、问题-证据-建议表。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 录入观察 | 页面「体验检验」录真实成功/失败 | 指标随之更新 |
+| 不补造 | 无记录时看指标 | 显示"—",不编造 |
+| 同伴标注 | 看局限声明 | 如实标同伴测试、不外推 |
+
+> **诚实边界**:**不补造参与者或数据**;满意评价不能替代任务成功证据;同伴结论不外推儿童/老人。
+
+### 5.17 第 17 周:完成改进与个人项目迁移
+
+完整验证报告见 `docs/week17-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week17.py   # 自动项 13/13
+```
+
+覆盖:可复用模块(输入/状态/输出/失败处理)、迁移方案、修改前后对照、发布索引、待补验清单。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 模块解释 | 看「模块迁移」卡片 | 每模块四要素齐全 |
+| 登记方案 | 选模块登记 | 只要求一个可运行模块 |
+| 硬件暂缺 | 选"硬件暂缺"登记 | 标"待实物验证" |
+
+> **诚实边界**:只迁移一个可运行模块,不虚报完整产品;硬件暂缺用参考接口,明确待实物验证。
+
+### 5.18 第 18 周:现场验收与联合复盘
+
+完整验证报告见 `docs/week18-verification.md`。
+
+```bash
+server/.venv/Scripts/python.exe scripts/verify_week18.py   # 自动项 16/16
+```
+
+覆盖:正常/失败/恢复三任务、证据类型分级、视频/模拟不认定、未完成能力列出、外部故障补验。
+
+| 验证项 | 操作 | 期望 |
+|--------|------|------|
+| 正常任务 | 选"真实设备"运行 | 认定能力达成 |
+| 仅视频 | 选"仅视频"运行 | **不认定**能力达成 |
+| 未完成能力 | 看清单 | 明确列出未认定项 |
+
+> **诚实边界**:**只有真实设备/真实模型证据认定能力达成**,视频/模拟不认定;结果须与报告一致;
+> 未完成能力明确列出;外部故障用同版本参考环境复现补验。
+
 ---
 
 ## 6. 排错(嵌入式开发排错过程)
@@ -834,6 +946,10 @@ D:\kechengrenwu\123\
 │   ├── preferences.py         # 第 12 周:提醒偏好(显式规则 + 去重 + 版本回退)
 │   ├── runtime.py             # 第 13 周:运行位置清单 + 能力路由 + 推理接入记录
 │   ├── offline.py             # 第 14 周:离线队列 + 五状态机 + 原始/补传时间
+│   ├── chaos.py               # 第 15 周:异常序列注入 + 去重/过期/取消裁决
+│   ├── usertest.py            # 第 16 周:体验测试记录与指标(不补造参与者)
+│   ├── migration.py           # 第 17 周:模块迁移 + 前后对照 + 发布索引
+│   ├── acceptance.py          # 第 18 周:现场验收 + 证据类型门控 + 未完成能力
 │   ├── requirements.txt
 │   ├── templates\index.html    # Web 页面(采集/事件/语音/图像/询问/多源/上下文/偏好卡片)
 │   ├── static\
@@ -846,6 +962,10 @@ D:\kechengrenwu\123\
 │   ├── sources.jsonl          # 第 10 周多源观测事件(运行时生成)
 │   ├── preferences.jsonl      # 第 12 周提醒偏好与版本记录(运行时生成)
 │   ├── offline_queue.jsonl    # 第 14 周离线消息队列(运行时生成)
+│   ├── chaos.jsonl            # 第 15 周异常序列回归记录(运行时生成)
+│   ├── usertest.jsonl         # 第 16 周体验测试观察记录(运行时生成)
+│   ├── migration.json         # 第 17 周迁移方案/对照/发布(运行时生成)
+│   ├── acceptance.json        # 第 18 周现场验收记录(运行时生成)
 │   ├── tasks.json             # 第 2 周任务持久化(运行时生成)
 │   ├── events.json            # 第 3 周事件持久化(运行时生成)
 │   └── data.json              # 运行时生成,落盘原始记录(**JSONL,每行一条**)
@@ -872,7 +992,12 @@ D:\kechengrenwu\123\
     ├── verify_week13.py       # 第 13 周自动验证(运行位置/断网路由/注入不冒充,30 项)
     ├── verify_week14.py       # 第 14 周自动验证(五状态/双重状态/补传时间/队列满,30 项)
     ├── verify_week1112_ui.js  # 第 11/12 周上下文+偏好卡片浏览器冒烟(14 项,BROWSER_BIN 可指定)
+    ├── verify_week15.py       # 第 15 周自动验证(去重/取消过期不复活/五异常序列,19 项)
+    ├── verify_week16.py       # 第 16 周自动验证(指标/失败保留/不补造/同伴标注,18 项)
+    ├── verify_week17.py       # 第 17 周自动验证(可复用模块/迁移/前后对照/索引,13 项)
+    ├── verify_week18.py       # 第 18 周自动验证(证据门控/视频模拟不认定/未完成,16 项)
     ├── verify_week1314_ui.js  # 第 13/14 周运行位置+离线卡片浏览器冒烟(16 项)
+    ├── verify_week1518_ui.js  # 第 15-18 周联调+体验+迁移+验收卡片浏览器冒烟(18 项)
     ├── verify_ui.js           # Web UI 冒烟:puppeteer-core 驱动浏览器真实点击(--shots 产出演示截图)
     └── push_to_github.bat     # 一键推送到 GitHub
 ```

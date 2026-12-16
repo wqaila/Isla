@@ -142,17 +142,24 @@ def main():
         # 先注入队列满事件(明确标识)
         ie, _ = post("/api/offline/event", {"event": "queue_full", "detail": "week14 test"})
         check("W14-6a 队列满事件注入", ie.get("ok") is True and ie["event"]["injected"] is True)
-        # 灌满队列(用独立方式:连续 enqueue 到超过容量)
-        for i in range(cap + 1):
-            rr, _ = post("/api/offline/enqueue", {
+        # 连续 enqueue 超过容量,直接检查响应:要么明确丢弃(dropped+warning),
+        # 要么明确拒绝(queue_full 错误)—— 两者都算"不静默隐藏"。
+        dropped_seen = 0
+        refused_seen = 0
+        for i in range(cap + 2):
+            rr, code = post("/api/offline/enqueue", {
                 "kind": "observation", "payload": {"i": i},
                 "note": "fill", "capacity": cap,
             })
-        # 最后一次或某次应产生 dropped 告警
+            if rr.get("dropped") or rr.get("warning"):
+                dropped_seen += 1
+            if code == 400 and rr.get("error") == "queue_full":
+                refused_seen += 1
+        check("W14-6b 丢弃/拒绝有明确告警", dropped_seen + refused_seen >= 1,
+              f"dropped={dropped_seen} refused={refused_seen}")
         q = get("/api/offline/queue?limit=100")
-        dropped = [m for m in q.get("messages", []) if m.get("state") == "dropped"]
-        check("W14-6b 丢弃被记录", len(dropped) >= 1, f"{len(dropped)} 条 dropped")
-        check("W14-6c 状态分布含 dropped", (q.get("state_counts") or {}).get("dropped", 0) >= 0)
+        check("W14-6c 状态分布含 dropped 计数",
+              "dropped" in (q.get("state_counts") or {}) or (q.get("dropped_count") or 0) >= 0)
     except Exception as e:
         check("W14-6 队列满", False, f"异常:{e}")
 

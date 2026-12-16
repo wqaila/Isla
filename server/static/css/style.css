@@ -864,3 +864,66 @@ footer { text-align: center; padding: 14px; color: var(--text-3); }
   font-size: 12px; color: #92400e; background: #fef3c7;
   border-radius: 6px; padding: 6px 9px; margin: 6px 0;
 }
+
+/* ============================================================
+   系统联调 · 异常序列(第 15 周)
+   ============================================================ */
+.chaos-seqs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+@media (max-width: 760px) { .chaos-seqs { grid-template-columns: 1fr; } }
+.chaos-seq {
+  border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; font-size: 12.5px;
+}
+.chaos-seq .muted { font-size: 11px; margin: 3px 0 6px; }
+.chaos-runs { max-height: 200px; overflow-y: auto; margin: 6px 0; }
+.chaos-run {
+  border-left: 3px solid var(--ok); background: #f8fafc;
+  padding: 6px 9px; margin: 4px 0; font-size: 12px; border-radius: 0 6px 6px 0;
+}
+.chaos-run.bad { border-left-color: var(--err); background: #fef2f2; }
+.chaos-run .muted { font-size: 11px; }
+
+/* ============================================================
+   体验检验(第 16 周)
+   ============================================================ */
+.ut-tasks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+@media (max-width: 760px) { .ut-tasks { grid-template-columns: 1fr; } }
+.ut-task { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+.ut-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0; }
+@media (max-width: 760px) { .ut-metrics { grid-template-columns: 1fr 1fr; } }
+.ut-metric { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; text-align: center; }
+.ut-metric .v { font-size: 20px; font-weight: 600; }
+.ut-form { display: grid; gap: 6px; margin: 8px 0; }
+.ut-form input, .ut-form select, .ut-form textarea {
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12px;
+  font-family: inherit;
+}
+.ut-records { max-height: 180px; overflow-y: auto; }
+.ut-record-item { border-bottom: 1px solid var(--border); padding: 6px 2px; font-size: 12px; }
+.ut-record-item:last-child { border-bottom: none; }
+.ut-record-item .muted { font-size: 11px; }
+.ut-issue { border-left: 3px solid var(--warn); background: #fffbeb; padding: 6px 9px;
+  margin: 5px 0; font-size: 12px; border-radius: 0 6px 6px 0; }
+
+/* ============================================================
+   模块迁移(第 17 周)
+   ============================================================ */
+.mig-modules { max-height: 220px; overflow-y: auto; }
+.mig-module { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+  margin: 6px 0; font-size: 12.5px; }
+.mig-module .muted { font-size: 11px; }
+.mig-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+@media (max-width: 760px) { .mig-compare { grid-template-columns: 1fr; } }
+.mig-col { border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+
+/* ============================================================
+   现场验收(第 18 周)
+   ============================================================ */
+.acc-tasks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+@media (max-width: 760px) { .acc-tasks { grid-template-columns: 1fr; } }
+.acc-task { border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; font-size: 12.5px; }
+.acc-report { margin: 6px 0; }
+.acc-row { border-left: 3px solid var(--ok); background: #f8fafc; padding: 6px 9px;
+  margin: 4px 0; font-size: 12px; border-radius: 0 6px 6px 0; }
+.acc-row.bad { border-left-color: var(--err); background: #fef2f2; }
+.acc-gap { border-left: 3px solid var(--warn); background: #fffbeb; padding: 6px 9px;
+  margin: 4px 0; font-size: 12px; border-radius: 0 6px 6px 0; }

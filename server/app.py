@@ -32,6 +32,10 @@ import context  # 第 11 周:多源证据上下文(原始观测/派生状态/交
 import preferences  # 第 12 周:用户纠错影响后续提醒(显式偏好/去重/版本回退)
 import runtime as runtime_map  # 第 13 周:运行位置清单与能力路由
 import offline  # 第 14 周:离线队列与补传状态
+import chaos    # 第 15 周:异常序列注入与去重/过期/取消联调
+import usertest  # 第 16 周:体验测试记录与指标(不补造参与者)
+import migration  # 第 17 周:模块迁移、前后对照与发布索引
+import acceptance  # 第 18 周:现场验收、证据类型与未完成能力
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_FILE = BASE_DIR / "data.json"
@@ -2385,6 +2389,185 @@ def offline_event():
                                         str(body.get("detail") or "")))
 
 
+# ============================================================
+#  第 15 周:异常序列注入与系统联调(去重/过期/取消不复活)
+# ============================================================
+
+@app.get("/api/chaos/sequence")
+def chaos_sequences():
+    """确定性异常序列清单(重复/迟到/过期/乱序/服务不可用)。"""
+    return jsonify(chaos.sequences())
+
+
+@app.post("/api/chaos/inject")
+def chaos_inject():
+    """运行一个异常序列。body: {sequence}"""
+    body = request.get_json(silent=True) or {}
+    seq = str(body.get("sequence") or "")
+    r = chaos.run_sequence(seq)
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.post("/api/chaos/dedup-check")
+def chaos_dedup_check():
+    """事件去重检查。body: {event_key, kind}"""
+    body = request.get_json(silent=True) or {}
+    return jsonify(chaos.register_event(
+        str(body.get("event_key") or ""), str(body.get("kind") or "observation")))
+
+
+@app.post("/api/chaos/task-final")
+def chaos_task_final():
+    """任务终态裁决:取消/过期/迟到回执不复活不执行。"""
+    body = request.get_json(silent=True) or {}
+    return jsonify(chaos.check_task_final(
+        str(body.get("request_id") or ""),
+        str(body.get("status") or "completed"),
+        late_ack=bool(body.get("late_ack")),
+        cancelled=bool(body.get("cancelled")),
+        expires_at_ms=body.get("expires_at_ms"),
+    ))
+
+
+@app.get("/api/chaos/report")
+def chaos_report():
+    """异常序列回归报告 + 剩余问题清单。"""
+    try:
+        limit = max(1, min(100, int(request.args.get("limit", 20))))
+    except ValueError:
+        limit = 20
+    return jsonify(chaos.report(limit))
+
+
+# ============================================================
+#  第 16 周:体验测试 —— 任务、观察记录、指标(不补造参与者)
+# ============================================================
+
+@app.get("/api/usertest/tasks")
+def usertest_tasks():
+    return jsonify(usertest.tasks())
+
+
+@app.post("/api/usertest/record")
+def usertest_record():
+    """记录一次真实观察。body: {task_id, participant_type, outcome, note, round_no, ...}"""
+    body = request.get_json(silent=True) or {}
+    r = usertest.record(
+        task_id=str(body.get("task_id") or ""),
+        participant_type=str(body.get("participant_type") or ""),
+        outcome=str(body.get("outcome") or ""),
+        participant_id=str(body.get("participant_id") or ""),
+        note=str(body.get("note") or ""),
+        round_no=int(body.get("round_no") or 2),
+        duration_ms=body.get("duration_ms"),
+        age_group=str(body.get("age_group") or "adult"),
+        injection=bool(body.get("injection")),
+    )
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.get("/api/usertest/metrics")
+def usertest_metrics():
+    try:
+        rn = request.args.get("round_no")
+        round_no = int(rn) if rn else None
+    except ValueError:
+        round_no = None
+    return jsonify(usertest.metrics(round_no))
+
+
+@app.get("/api/usertest/report")
+def usertest_report():
+    return jsonify(usertest.report())
+
+
+# ============================================================
+#  第 17 周:模块迁移 —— 可复用模块 / 方案 / 前后对照 / 发布索引
+# ============================================================
+
+@app.get("/api/migration/modules")
+def migration_modules():
+    return jsonify(migration.modules())
+
+
+@app.post("/api/migration/plan")
+def migration_plan():
+    """登记迁移方案。body: {module_id, target_project, change_desc, external_deps, pending_verify, hardware_available}"""
+    body = request.get_json(silent=True) or {}
+    r = migration.add_plan(
+        module_id=str(body.get("module_id") or ""),
+        target_project=str(body.get("target_project") or ""),
+        change_desc=str(body.get("change_desc") or ""),
+        external_deps=str(body.get("external_deps") or ""),
+        pending_verify=str(body.get("pending_verify") or ""),
+        hardware_available=bool(body.get("hardware_available", True)),
+    )
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.post("/api/migration/compare")
+def migration_compare_add():
+    """记录修改前后对照。body: {plan_id, before, after, evidence, regression}"""
+    body = request.get_json(silent=True) or {}
+    r = migration.add_compare(
+        plan_id=str(body.get("plan_id") or ""),
+        before=str(body.get("before") or ""),
+        after=str(body.get("after") or ""),
+        evidence=str(body.get("evidence") or ""),
+        regression=str(body.get("regression") or ""),
+    )
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.post("/api/migration/publish")
+def migration_publish():
+    """加入发布索引。body: {plan_id, index_note}"""
+    body = request.get_json(silent=True) or {}
+    return jsonify(migration.publish(
+        plan_id=str(body.get("plan_id") or ""),
+        index_note=str(body.get("index_note") or "")))
+
+
+@app.get("/api/migration/index")
+def migration_index():
+    return jsonify(migration.index())
+
+
+# ============================================================
+#  第 18 周:现场验收 —— 核心任务 / 证据类型 / 未完成能力
+# ============================================================
+
+@app.get("/api/acceptance/scripts")
+def acceptance_scripts():
+    return jsonify(acceptance.scripts())
+
+
+@app.post("/api/acceptance/run")
+def acceptance_run():
+    """记录一次现场核心任务。body: {task_id, evidence_type, passed, detail, ...}"""
+    body = request.get_json(silent=True) or {}
+    r = acceptance.run_task(
+        task_id=str(body.get("task_id") or ""),
+        evidence_type=str(body.get("evidence_type") or ""),
+        passed=bool(body.get("passed")),
+        detail=str(body.get("detail") or ""),
+        result_matches_report=bool(body.get("result_matches_report", True)),
+        external_fault=bool(body.get("external_fault")),
+        retest_needed=bool(body.get("retest_needed")),
+    )
+    return jsonify(r), (200 if r.get("ok") else 400)
+
+
+@app.get("/api/acceptance/report")
+def acceptance_report():
+    return jsonify(acceptance.report())
+
+
+@app.get("/api/acceptance/gaps")
+def acceptance_gaps():
+    return jsonify(acceptance.gaps())
+
+
 if __name__ == "__main__":
     _load_existing()
     _load_tasks()
@@ -2394,5 +2577,9 @@ if __name__ == "__main__":
     sources.load()
     preferences.load()
     offline.load()
+    chaos.load()
+    usertest.load()
+    migration.load()
+    acceptance.load()
     # 0.0.0.0 让板子能通过局域网 IP 访问
     app.run(host="0.0.0.0", port=8000, debug=False, threaded=True)

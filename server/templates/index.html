@@ -485,6 +485,141 @@
       </div>
     </section>
 
+    <!-- ========== 系统联调 · 异常序列(第 15 周) ========== -->
+    <section class="card" id="chaosCard">
+      <div class="card-head">
+        <h2>系统联调 · 重复/迟到/过期</h2>
+        <div class="card-actions">
+          <button id="chaosRefreshBtn" class="btn small" type="button">刷新</button>
+        </div>
+      </div>
+      <div class="voice-block-title">确定性异常序列(冻结版本共同用例)</div>
+      <div class="chaos-seqs" id="chaosSeqs"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">回归结果</div>
+      <div class="off-status" id="chaosSummary"></div>
+      <div class="chaos-runs" id="chaosRuns"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">剩余问题与补验安排</div>
+      <div id="chaosIssues"></div>
+      <div class="hint">
+        <b>同一事件重复到达不重复提醒</b>(去重);<b>取消/过期任务不复活</b>(取消优先级最高,
+        迟到回执只记 late_ack);<b>补传观测仍作历史记录</b>但过期控制任务不执行。
+        任一失败会<b>定位到具体环节</b>(去重/生命周期/命令有效期/迟到隔离)。
+        注入事件标 injected,不冒充真实网络故障;真实端侧链路待补验。
+      </div>
+    </section>
+
+    <!-- ========== 体验检验(第 16 周) ========== -->
+    <section class="card" id="utCard">
+      <div class="card-head">
+        <h2>体验检验 · 任务完成与恢复</h2>
+        <div class="card-actions">
+          <button id="utRefreshBtn" class="btn small" type="button">刷新</button>
+        </div>
+      </div>
+      <div class="voice-block-title">测试任务(与第 9 周同类任务对照)</div>
+      <div class="ut-tasks" id="utTasks"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">录入一次真实观察(不补造参与者)</div>
+      <div class="ut-form">
+        <select id="utTaskSel"></select>
+        <select id="utParticipantSel">
+          <option value="companion">同伴测试(如实标注)</option>
+          <option value="target_user">目标用户测试</option>
+        </select>
+        <select id="utOutcomeSel">
+          <option value="success">成功</option>
+          <option value="fail">失败</option>
+          <option value="waiting">等待</option>
+          <option value="misunderstood">误解</option>
+        </select>
+        <select id="utRoundSel">
+          <option value="1">第 1 轮</option>
+          <option value="2" selected>第 2 轮</option>
+        </select>
+        <input id="utPidInput" type="text" maxlength="20" placeholder="参与者编号(可留空自动生成,勿填真名)" />
+        <input id="utNoteInput" type="text" maxlength="120" placeholder="观察备注(可选)" />
+        <button id="utSubmitBtn" class="btn small primary" type="button">记录观察</button>
+      </div>
+      <div class="voice-block-title">指标(小样本,见局限)</div>
+      <div class="ut-metrics" id="utMetrics"></div>
+      <div id="utLimits"></div>
+      <div class="voice-block-title">问题 · 证据 · 修改建议</div>
+      <div id="utIssues"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">原始观察记录(保留失败与样本数)</div>
+      <div class="ut-records" id="utRecords"><div class="muted">加载中…</div></div>
+      <div class="hint">
+        指标以<b>实际成功/失败记录</b>为准,<b>满意评价不能替代任务成功证据</b>;
+        样本有限,结论谨慎。<b>同伴测试</b>如实标注,<b>不外推至儿童或老人群体</b>;
+        <b>不补造参与者或数据</b> —— 无真实记录时指标显示"—",不编造。
+      </div>
+    </section>
+
+    <!-- ========== 模块迁移(第 17 周) ========== -->
+    <section class="card" id="migCard">
+      <div class="card-head">
+        <h2>模块迁移 · 个人项目</h2>
+        <div class="card-actions">
+          <button id="migRefreshBtn" class="btn small" type="button">刷新</button>
+        </div>
+      </div>
+      <div class="voice-block-title">可复用模块(输入 / 状态 / 输出 / 失败处理)</div>
+      <div class="mig-modules" id="migModules"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">登记迁移方案(只要求一个可运行模块)</div>
+      <div class="ut-form">
+        <select id="migModuleSel"></select>
+        <input id="migTargetInput" type="text" maxlength="40" placeholder="目标项目(如:个人项目X)" />
+        <input id="migChangeInput" type="text" maxlength="120" placeholder="改动说明(替换输入/模型结果/反馈场景)" />
+        <input id="migDepsInput" type="text" maxlength="120" placeholder="外部依赖(可留空)" />
+        <input id="migPendingInput" type="text" maxlength="120" placeholder="待补验项(可留空)" />
+        <select id="migHwSel">
+          <option value="yes">硬件可用</option>
+          <option value="no">硬件暂缺(用参考接口,待实物验证)</option>
+        </select>
+        <button id="migAddPlanBtn" class="btn small primary" type="button">登记方案</button>
+      </div>
+      <div class="voice-block-title">迁移索引与发布</div>
+      <div class="off-status" id="migIndexSummary"></div>
+      <div id="migIndex"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">待补验(硬件暂缺项)</div>
+      <div id="migPending"></div>
+      <div class="hint">
+        迁移只要求<b>一个可运行模块</b>,不要求另做完整产品;共享包可复用,
+        <b>个人修改与验证单独留证</b>。硬件暂缺时用参考接口完成迁移,
+        <b>明确仍待实物验证</b>,不宣称实物能力达成。
+      </div>
+    </section>
+
+    <!-- ========== 现场验收(第 18 周) ========== -->
+    <section class="card" id="accCard">
+      <div class="card-head">
+        <h2>现场验收 · 正常/失败/恢复</h2>
+        <div class="card-actions">
+          <button id="accRefreshBtn" class="btn small" type="button">刷新</button>
+        </div>
+      </div>
+      <div class="voice-block-title">核心任务脚本</div>
+      <div class="acc-tasks" id="accTasks"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">证据类型与结果</div>
+      <div class="ut-form">
+        <select id="accEvidenceSel"></select>
+        <select id="accResultSel">
+          <option value="pass">本次运行:通过</option>
+          <option value="fail">本次运行:未通过</option>
+        </select>
+      </div>
+      <div class="voice-block-title">验收结果(结果须与报告一致)</div>
+      <div class="acc-report" id="accStatus"><div class="muted">加载中…</div></div>
+      <div class="voice-block-title">未完成能力(明确列出)</div>
+      <div id="accGaps"></div>
+      <div class="voice-block-title">外部故障与补验</div>
+      <div id="accFaults"></div>
+      <div class="off-warn" id="accHonest"></div>
+      <div class="hint">
+        <b>只有真实设备/真实模型证据认定能力达成</b>;仅视频或模拟输出<b>不认定</b>相应实物/模型能力。
+        运行结果须与报告一致;<b>未完成能力明确列出</b>;现场突发外部故障时用同版本参考环境复现并登记补验,
+        保留个人能力与外部条件的区分。
+      </div>
+    </section>
+
     <!-- ========== 异常检测 ========== -->
     <section class="card">
       <div class="card-head"><h2>异常检测</h2></div>
@@ -572,6 +707,10 @@
   <script src="{{ url_for('static', filename='js/preferences_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/runtime_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/offline_ui.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/chaos_ui.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/usertest_ui.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/migration_ui.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/acceptance_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

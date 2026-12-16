@@ -76,3 +76,9 @@ server/preferences.jsonl
 
 # ----- 第 14 周:离线队列(运行时数据) -----
 server/offline_queue.jsonl
+
+# ----- 第 15-18 周:联调/体验/迁移/验收(运行时数据) -----
+server/chaos.jsonl
+server/usertest.jsonl
+server/migration.json
+server/acceptance.json

@@ -280,6 +280,28 @@ const Api = (() => {
     return postJson(CONFIG.api.offlineEvent, { event, detail: detail || "" });
   }
 
+  // ---------- 第 15 周:异常联调 ----------
+  function chaosSequences() { return request(`${CONFIG.api.chaosSequence}?_=${nowMs()}`); }
+  function chaosInject(sequence) { return postJson(CONFIG.api.chaosInject, { sequence }); }
+  function chaosReport() { return request(`${CONFIG.api.chaosReport}?_=${nowMs()}`); }
+
+  // ---------- 第 16 周:体验测试 ----------
+  function usertestTasks() { return request(`${CONFIG.api.usertestTasks}?_=${nowMs()}`); }
+  function usertestRecord(body) { return postJson(CONFIG.api.usertestRecord, body); }
+  function usertestMetrics() { return request(`${CONFIG.api.usertestMetrics}?_=${nowMs()}`); }
+  function usertestReport() { return request(`${CONFIG.api.usertestReport}?_=${nowMs()}`); }
+
+  // ---------- 第 17 周:模块迁移 ----------
+  function migrationModules() { return request(`${CONFIG.api.migrationModules}?_=${nowMs()}`); }
+  function migrationPlan(body) { return postJson(CONFIG.api.migrationPlan, body); }
+  function migrationCompare() { return request(`${CONFIG.api.migrationCompare}?_=${nowMs()}`); }
+  function migrationIndex() { return request(`${CONFIG.api.migrationIndex}?_=${nowMs()}`); }
+
+  // ---------- 第 18 周:现场验收 ----------
+  function acceptanceRun(body) { return postJson(CONFIG.api.acceptanceRun, body || {}); }
+  function acceptanceReport() { return request(`${CONFIG.api.acceptanceReport}?_=${nowMs()}`); }
+  function acceptanceGaps() { return request(`${CONFIG.api.acceptanceGaps}?_=${nowMs()}`); }
+
   return { request, postJson, latest, history, stats, health, groups, exportCsvUrl,
            createTask, getTask, tasks, events, ackEvent, cancelEvent, nlqQuery,
            voiceAsr, voiceCancel, voiceLog,
@@ -288,5 +310,9 @@ const Api = (() => {
            sources, sourceEvent, sourceHistory,
            context, contextExplain, prefs, prefsFeedback, prefsReset, prefsHistory, prefsRollback,
            runtimeMap, runtimeRoute, runtimeRecords, runtimeInferenceRecord,
-           offlineQueue, offlineEnqueue, offlineFlush, offlineEvent };
+           offlineQueue, offlineEnqueue, offlineFlush, offlineEvent,
+           chaosSequences, chaosInject, chaosReport,
+           usertestTasks, usertestRecord, usertestMetrics, usertestReport,
+           migrationModules, migrationPlan, migrationCompare, migrationIndex,
+           acceptanceRun, acceptanceReport, acceptanceGaps };
 })();

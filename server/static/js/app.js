@@ -982,6 +982,10 @@
     if (window.PreferencesView) PreferencesView.init();
     if (window.RuntimeView) RuntimeView.init();
     if (window.OfflineView) OfflineView.init();
+    if (window.ChaosView) ChaosView.init();
+    if (window.UserTestView) UserTestView.init();
+    if (window.MigrationView) MigrationView.init();
+    if (window.AcceptanceView) AcceptanceView.init();
 
     setSystemStatus("idle", "正在连接…");
     setBanner("info", "正在连接数据服务…");

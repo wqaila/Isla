@@ -128,25 +128,35 @@ def enqueue(*, kind: str = "observation", payload: Optional[dict] = None,
     if kind not in VALID_KIND:
         return {"ok": False, "error": f"invalid kind: {kind}"}
     now = int(time.time() * 1000)
+    TERMINAL = ("received", "failed", "expired", "dropped")
     with _lock:
-        # 队列满:按最旧丢弃 observation(明确告警),不静默隐藏
+        # 队列满时的处理顺序:
+        # 1) 先清理**终态**消息(received/failed/expired)—— 它们已不需要再占队列,
+        #    真实系统本就会回收;这样避免队列被历史终态永久占满。
+        # 2) 仍满则按最旧丢弃 observation(明确告警)。
+        # 3) 最旧是未过期 command 才拒绝(不静默覆盖命令)。
+        dropped, warn = None, None
         if len(_queue) >= capacity:
-            oldest = min(_queue.values(), key=lambda m: m["local_saved_at_ms"])
-            if oldest["kind"] == "observation":
-                dropped = dict(oldest)
-                dropped["state"] = "dropped"
-                dropped["dropped_at_ms"] = now
-                dropped["drop_reason"] = "queue_full: oldest observation evicted"
-                _queue.pop(oldest["msg_id"], None)
-                _dropped.append(dropped)   # 保留丢弃记录,status 里可见,不静默隐藏
-                warn = f"队列已满,已丢弃最旧的观测 {oldest['msg_id']}(明确告警,不静默隐藏)"
-            else:
-                # 最旧是未过期 command,不能随便丢 —— 拒绝入队并告警
-                return {"ok": False, "error": "queue_full", "reason":
-                        "队列已满且最旧为未过期控制命令,拒绝入队(不静默覆盖命令)",
-                        "queue_size": len(_queue), "capacity": capacity}
-        else:
-            dropped, warn = None, None
+            terminal = [m for m in _queue.values() if m["state"] in TERMINAL]
+            for m in sorted(terminal, key=lambda x: x["local_saved_at_ms"]):
+                if len(_queue) < capacity:
+                    break
+                _queue.pop(m["msg_id"], None)   # 终态回收(非数据丢失:已完成/已过期)
+            if len(_queue) >= capacity:
+                oldest = min(_queue.values(), key=lambda m: m["local_saved_at_ms"])
+                if oldest["kind"] == "observation":
+                    dropped = dict(oldest)
+                    dropped["state"] = "dropped"
+                    dropped["dropped_at_ms"] = now
+                    dropped["drop_reason"] = "queue_full: oldest observation evicted"
+                    _queue.pop(oldest["msg_id"], None)
+                    _dropped.append(dropped)   # 保留丢弃记录,status 里可见,不静默隐藏
+                    warn = f"队列已满,已丢弃最旧的观测 {oldest['msg_id']}(明确告警,不静默隐藏)"
+                else:
+                    # 最旧是未过期 command,不能随便丢 —— 拒绝入队并告警
+                    return {"ok": False, "error": "queue_full", "reason":
+                            "队列已满且最旧为未过期控制命令,拒绝入队(不静默覆盖命令)",
+                            "queue_size": len(_queue), "capacity": capacity}
 
         mid = f"msg-{now}-{uuid.uuid4().hex[:6]}"
         msg = {

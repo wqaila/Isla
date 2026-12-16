@@ -57,6 +57,24 @@ const CONFIG = {
     offlineEnqueue: "/api/offline/enqueue", // POST 入队
     offlineFlush: "/api/offline/flush",  // POST 补传
     offlineEvent: "/api/offline/event",  // POST 状态注入(断网/恢复/队列满)
+    // 第 15 周:异常序列注入与联调
+    chaosSequence: "/api/chaos/sequence", // GET 异常序列清单
+    chaosInject: "/api/chaos/inject",     // POST 运行异常序列
+    chaosReport: "/api/chaos/report",     // GET 回归报告
+    // 第 16 周:体验测试
+    usertestTasks: "/api/usertest/tasks",   // GET 测试任务
+    usertestRecord: "/api/usertest/record", // POST 观察记录
+    usertestMetrics: "/api/usertest/metrics", // GET 指标
+    usertestReport: "/api/usertest/report", // GET 报告
+    // 第 17 周:模块迁移
+    migrationModules: "/api/migration/modules", // GET 可复用模块
+    migrationPlan: "/api/migration/plan",       // POST 迁移方案
+    migrationCompare: "/api/migration/compare", // GET 修改前后对照
+    migrationIndex: "/api/migration/index",     // GET 发布索引
+    // 第 18 周:现场验收
+    acceptanceRun: "/api/acceptance/run",     // POST 运行核心任务
+    acceptanceReport: "/api/acceptance/report", // GET 验收报告
+    acceptanceGaps: "/api/acceptance/gaps",   // GET 未完成能力
   },
 
   // ---------- 环境图像与视觉反馈(第 7/8 周) ----------
